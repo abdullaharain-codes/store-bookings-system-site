@@ -405,3 +405,21 @@ test('admin reschedule requires reason and valid window', function () {
         'reason' => 'ok',
     ])->assertStatus(422)->assertJsonValidationErrors(['reason', 'scheduled_slot_end']);
 });
+
+test('admin can reschedule a booking whose service was unpublished after booking', function () {
+    $service = Service::factory()->create(['is_published' => true]);
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $this->customer->id,
+        'service_id' => $service->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $service->update(['is_published' => false]);
+
+    $this->actingAs($this->admin)->postJson("/api/v1/admin/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(8)->startOfHour()->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(9)->startOfHour()->toIso8601String(),
+        'reason' => 'Service unpublished but booking moved',
+    ])->assertStatus(201);
+});

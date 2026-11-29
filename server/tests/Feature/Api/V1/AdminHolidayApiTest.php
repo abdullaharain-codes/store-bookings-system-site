@@ -1,12 +1,16 @@
 <?php
 
 use App\Models\BusinessHour;
+use App\Models\BusinessSetting;
 use App\Models\Holiday;
 use App\Models\Role;
 use App\Models\Service;
+use App\Models\ServiceBooking;
 use App\Models\User;
+use App\Modules\Scheduling\Services\BookingService;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -227,4 +231,242 @@ test('holiday create, update, and delete write audit logs', function () {
         'action' => 'deleted',
         'actor_id' => $this->admin->id,
     ]);
+});
+
+// ��� holiday block by active bookings (BE7c) �������������������������������
+
+test('holiday create is blocked by active pending booking with message count and bookings list', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    $booking = ServiceBooking::factory()->create([
+        'status' => 'pending',
+        'scheduled_slot_start' => '2027-07-10 09:00:00',
+        'scheduled_slot_end' => '2027-07-10 10:00:00',
+    ]);
+
+    $response = $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-10',
+        'reason' => 'Blocked day',
+    ]);
+
+    $response->assertStatus(422)
+        ->assertJsonPath('message', 'This day has 1 active booking(s). Reschedule or cancel them before blocking the day.')
+        ->assertJsonPath('bookings_count', 1)
+        ->assertJsonCount(1, 'bookings')
+        ->assertJsonPath('bookings.0.id', $booking->id)
+        ->assertJsonPath('bookings.0.status', 'pending')
+        ->assertJsonPath('bookings.0.recipient_name', $booking->recipient_name)
+        ->assertJsonPath('bookings.0.phone', $booking->phone)
+        ->assertJsonPath('bookings.0.service_id', $booking->service_id);
+
+    expect($response->json('bookings.0.scheduled_slot_start'))->not->toBeNull()
+        ->and($response->json('bookings.0.scheduled_slot_end'))->not->toBeNull();
+
+    $this->assertDatabaseMissing('holidays', ['date' => '2027-07-10']);
+});
+
+test('holiday create is blocked by confirmed and technician_on_the_way bookings', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    ServiceBooking::factory()->confirmed()->create([
+        'scheduled_slot_start' => '2027-07-11 09:00:00',
+        'scheduled_slot_end' => '2027-07-11 10:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-11',
+    ])->assertStatus(422)->assertJsonPath('bookings_count', 1);
+
+    ServiceBooking::factory()->technicianOnTheWay()->create([
+        'scheduled_slot_start' => '2027-07-12 09:00:00',
+        'scheduled_slot_end' => '2027-07-12 10:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-12',
+    ])->assertStatus(422)->assertJsonPath('bookings_count', 1);
+});
+
+test('holiday create is not blocked by cancelled or completed bookings', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    ServiceBooking::factory()->cancelled()->create([
+        'scheduled_slot_start' => '2027-07-13 09:00:00',
+        'scheduled_slot_end' => '2027-07-13 10:00:00',
+    ]);
+    ServiceBooking::factory()->completed()->create([
+        'scheduled_slot_start' => '2027-07-13 11:00:00',
+        'scheduled_slot_end' => '2027-07-13 12:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-13',
+        'reason' => 'Allowed',
+    ])->assertStatus(201);
+
+    $this->assertDatabaseHas('holidays', ['date' => '2027-07-13']);
+});
+
+test('holiday create is not blocked when booking is on a different day', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    ServiceBooking::factory()->confirmed()->create([
+        'scheduled_slot_start' => '2027-07-15 09:00:00',
+        'scheduled_slot_end' => '2027-07-15 10:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-16',
+    ])->assertStatus(201);
+});
+
+test('holiday block uses business timezone day boundaries and straddling midnight blocks both days', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    // 02:00 Asia/Karachi on 2027-07-20 is 21:00 UTC on 2027-07-19.
+    ServiceBooking::factory()->confirmed()->create([
+        'scheduled_slot_start' => '2027-07-19 21:00:00',
+        'scheduled_slot_end' => '2027-07-19 22:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-20',
+    ])->assertStatus(422)->assertJsonPath('bookings_count', 1);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-19',
+    ])->assertStatus(201);
+
+    // 23:30-00:30 Asia/Karachi straddles midnight: blocks both local days.
+    ServiceBooking::factory()->confirmed()->create([
+        'scheduled_slot_start' => '2027-07-21 18:30:00', // 23:30 PKT
+        'scheduled_slot_end' => '2027-07-21 19:30:00',   // 00:30 PKT next day
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-21',
+    ])->assertStatus(422)->assertJsonPath('bookings_count', 1);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-07-22',
+    ])->assertStatus(422)->assertJsonPath('bookings_count', 1);
+});
+
+test('holiday update moving to a blocked date is rejected but same date reason update is allowed', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    $holiday = Holiday::factory()->create(['date' => '2027-08-01', 'reason' => 'Old']);
+    ServiceBooking::factory()->confirmed()->create([
+        'scheduled_slot_start' => '2027-08-02 09:00:00',
+        'scheduled_slot_end' => '2027-08-02 10:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->putJson("/api/v1/admin/holidays/{$holiday->id}", [
+        'date' => '2027-08-02',
+        'reason' => 'Move to blocked day',
+    ])->assertStatus(422)->assertJsonPath('bookings_count', 1);
+
+    $this->actingAs($this->admin)->putJson("/api/v1/admin/holidays/{$holiday->id}", [
+        'date' => '2027-08-01',
+        'reason' => 'Updated reason only',
+    ])->assertOk()->assertJsonPath('holiday.reason', 'Updated reason only');
+});
+
+test('holiday delete is always allowed and blocked create writes no audit log', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    $holiday = Holiday::factory()->create(['date' => '2027-08-10']);
+    ServiceBooking::factory()->confirmed()->create([
+        'scheduled_slot_start' => '2027-08-11 09:00:00',
+        'scheduled_slot_end' => '2027-08-11 10:00:00',
+    ]);
+
+    $response = $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-08-11',
+        'reason' => 'Should be blocked',
+    ]);
+
+    $response->assertStatus(422);
+    $this->assertDatabaseMissing('audit_logs', [
+        'entity' => 'Holiday',
+        'action' => 'created',
+        'actor_id' => $this->admin->id,
+        'metadata->date' => '2027-08-11',
+    ]);
+
+    $this->actingAs($this->admin)->deleteJson("/api/v1/admin/holidays/{$holiday->id}")
+        ->assertOk();
+});
+
+test('after rescheduling booking away the holiday can be created', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    $service = Service::factory()->create(['is_published' => true]);
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'service_id' => $service->id,
+        'scheduled_slot_start' => '2027-08-20 09:00:00',
+        'scheduled_slot_end' => '2027-08-20 10:00:00',
+    ]);
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-08-20',
+    ])->assertStatus(422);
+
+    app(BookingService::class)->rescheduleBooking(
+        $this->admin,
+        $booking,
+        Carbon::parse('2027-08-21 09:00:00', 'UTC'),
+        Carbon::parse('2027-08-21 10:00:00', 'UTC'),
+        isAdmin: true,
+        reason: 'Move away for holiday'
+    );
+
+    $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-08-20',
+    ])->assertStatus(201);
+});
+
+test('holiday block bookings list is capped at 50', function () {
+    BusinessSetting::query()->updateOrCreate(
+        ['key' => 'business_timezone'],
+        ['value' => 'Asia/Karachi', 'type' => 'string', 'group' => 'scheduling']
+    );
+
+    ServiceBooking::factory()->count(55)->create([
+        'status' => 'confirmed',
+        'scheduled_slot_start' => '2027-09-01 09:00:00',
+        'scheduled_slot_end' => '2027-09-01 10:00:00',
+    ]);
+
+    $response = $this->actingAs($this->admin)->postJson('/api/v1/admin/holidays', [
+        'date' => '2027-09-01',
+    ]);
+
+    $response->assertStatus(422)
+        ->assertJsonPath('bookings_count', 55)
+        ->assertJsonCount(50, 'bookings');
 });

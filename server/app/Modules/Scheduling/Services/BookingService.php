@@ -605,7 +605,6 @@ class BookingService
 
             $service = Service::query()
                 ->where('id', $booking->service_id)
-                ->where('is_published', true)
                 ->first();
 
             if (! $service) {

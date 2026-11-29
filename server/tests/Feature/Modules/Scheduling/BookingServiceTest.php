@@ -1047,3 +1047,56 @@ test('reschedule writes audit rows for old and new booking', function () {
         'action' => 'created',
     ]);
 });
+
+// ��� reschedule unpublished service (BE7c) ���������������������������������
+
+test('customer can reschedule a booking whose service was unpublished after booking', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    $service = Service::factory()->create(['is_published' => true]);
+    $old = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $user->id,
+        'service_id' => $service->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $service->update(['is_published' => false]);
+
+    $new = bookingService()->rescheduleBooking($user, $old, now()->addHours(8)->startOfHour(), now()->addHours(8)->startOfHour()->addMinutes(60));
+
+    expect($new->status)->toBe('confirmed')
+        ->and($new->service_id)->toBe($service->id)
+        ->and($old->fresh()->status)->toBe('cancelled')
+        ->and($old->fresh()->cancellation_reason)->toBe('rescheduled');
+});
+
+test('admin can reschedule a booking whose service was unpublished after booking', function () {
+    $admin = User::factory()->create();
+    $user = User::factory()->create();
+    $service = Service::factory()->create(['is_published' => true]);
+    $old = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $user->id,
+        'service_id' => $service->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $service->update(['is_published' => false]);
+
+    $new = bookingService()->rescheduleBooking($admin, $old, now()->addHours(8)->startOfHour(), now()->addHours(8)->startOfHour()->addMinutes(60), isAdmin: true, reason: 'Admin rescheduled unpublished service');
+
+    expect($new->status)->toBe('confirmed')
+        ->and($old->fresh()->cancellation_reason)->toBe('rescheduled')
+        ->and($old->fresh()->cancellation_note)->toBe('Admin rescheduled unpublished service');
+});
+
+test('confirmBooking on an unpublished service still returns 404', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    $service = Service::factory()->create(['is_published' => false]);
+    $address = Address::factory()->create(['user_id' => $user->id, 'city' => 'Karachi']);
+
+    expect(fn () => bookingService()->confirmBooking($user, bookingData($service->id, now()->addHours(5)->startOfHour()->toDateTimeString(), now()->addHours(5)->startOfHour()->addMinutes(60)->toDateTimeString(), $address->id)))
+        ->toThrow(ResourceNotFoundException::class);
+});

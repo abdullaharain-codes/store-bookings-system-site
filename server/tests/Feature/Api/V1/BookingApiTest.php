@@ -372,3 +372,22 @@ test('customer reschedule is blocked by cutoff and validation errors are 422', f
         ->assertStatus(422)
         ->assertJsonValidationErrors(['scheduled_slot_start', 'scheduled_slot_end']);
 });
+
+test('customer can reschedule a booking whose service was unpublished after booking', function () {
+    $service = Service::factory()->create(['is_published' => true]);
+    $address = Address::factory()->create(['user_id' => $this->user->id]);
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $this->user->id,
+        'service_id' => $service->id,
+        'address_id' => $address->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $service->update(['is_published' => false]);
+
+    $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(8)->startOfHour()->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(9)->startOfHour()->toIso8601String(),
+    ])->assertStatus(201);
+});

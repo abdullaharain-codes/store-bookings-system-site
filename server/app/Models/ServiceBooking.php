@@ -120,4 +120,12 @@ class ServiceBooking extends Model
             ->where('scheduled_slot_start', '<', $endsAt)
             ->where('scheduled_slot_end', '>', $startsAt);
     }
+
+    /**
+     * Active bookings that block a business day from being marked as holiday.
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereIn('status', ['pending', 'confirmed', 'technician_on_the_way']);
+    }
 }
