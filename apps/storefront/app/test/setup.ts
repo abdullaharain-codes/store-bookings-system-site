@@ -27,6 +27,8 @@ import {
   resetCancelOrderDelay,
   resetLastPlaceOrderBody,
   resetPlaceOrderDelay,
+  resetPlaceOrderUserGender,
+  resetServerAddressMapLinkMissing,
   setAddressesSource,
   setCancelOrderError,
   setOrdersSource,
@@ -74,6 +76,8 @@ afterEach(() => {
   setPlaceOrderError(null);
   resetLastPlaceOrderBody();
   resetPlaceOrderDelay();
+  resetPlaceOrderUserGender();
+  resetServerAddressMapLinkMissing();
   setCancelOrderError(null);
   resetCancelOrderDelay();
   // The wishlist is per-test: a toggle mutates the pool, so the next test must

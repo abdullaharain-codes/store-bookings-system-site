@@ -26,6 +26,8 @@ const PLACED_ORDER: Order = {
   address_line_2: "Gulberg III",
   city: "Lahore",
   postal_code: "54000",
+  map_link: "https://www.google.com/maps/place/Lahore",
+  customer_gender: "male",
   subtotal: "900000.00",
   shipping_fee: "200.00",
   total: "900200.00",
@@ -129,6 +131,62 @@ describe("OrderDetailView", () => {
 
     expect(await screen.findByText("Confirmed")).toBeInTheDocument();
     expect(screen.getByText("Pending")).toBeInTheDocument();
+  });
+
+  it("shows a safe Google Maps link for an allowed order.map_link", async () => {
+    renderWithProviders(<OrderDetailView orderId={1} />, {
+      entry: "/account/orders/1",
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Order ORD-/ })
+    ).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "Open in Google Maps" });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/place/Lahore"
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("does not show a map link when order.map_link is null", async () => {
+    setOrdersSource([{ ...PLACED_ORDER, map_link: null }]);
+    renderWithProviders(<OrderDetailView orderId={1} />, {
+      entry: "/account/orders/1",
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Order ORD-/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in Google Maps" })).toBeNull();
+  });
+
+  it("does not render an unsafe order.map_link", async () => {
+    setOrdersSource([
+      { ...PLACED_ORDER, map_link: "https://evil.example.test/maps" },
+    ]);
+    renderWithProviders(<OrderDetailView orderId={1} />, {
+      entry: "/account/orders/1",
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Order ORD-/ })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in Google Maps" })).toBeNull();
+    expect(document.body).not.toHaveTextContent("https://evil.example.test/maps");
+  });
+
+  it("never shows customer_gender to the customer", async () => {
+    renderWithProviders(<OrderDetailView orderId={1} />, {
+      entry: "/account/orders/1",
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Order ORD-/ })
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("male");
+    expect(document.body).not.toHaveTextContent("Gender");
   });
 
   it("falls back to the raw value for an unknown status", async () => {

@@ -1,4 +1,5 @@
-import { useAuthStore } from "@ecommerce/api-client";
+import { act } from "@testing-library/react";
+import { useAuthStore, type Gender } from "@ecommerce/api-client";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -7,7 +8,10 @@ import {
   ADDRESSES_URL,
   ORDERS_URL,
   lastPlaceOrderBody,
+  setCheckoutAddressesWithoutMapLink,
   setPlaceOrderDelay,
+  setPlaceOrderUserGender,
+  setServerAddressMapLinkMissing,
   testAddresses,
 } from "../../test/handlers-checkout";
 import {
@@ -57,13 +61,15 @@ function seedExpiredCart() {
 }
 
 /** An authenticated session, so the guarded checkout renders its content. */
-function signIn() {
+function signIn(gender: Gender | null = "male") {
   session.start();
+  setPlaceOrderUserGender(gender);
   useAuthStore.setState({
     user: {
       id: 7,
       name: "Ada Lovelace",
       email: "ada@example.test",
+      gender,
       role: { id: 2, name: "Customer", slug: "customer" },
     },
     isAuthenticated: true,
@@ -411,5 +417,191 @@ describe("CheckoutView", () => {
     expect(recordedRequests.some((r) => r.startsWith("POST /api/v1/orders"))).toBe(
       false
     );
+  });
+
+  it("blocks ordering when the auth user has no gender and links to the profile", async () => {
+    signIn(null);
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+    const user = userEvent.setup();
+
+    // First assert the populated checkout state so this cannot pass on the skeleton.
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent(
+      "Please set your gender in your profile before placing an order."
+    );
+    expect(screen.getByRole("link", { name: "Go to profile" })).toHaveAttribute(
+      "href",
+      "/account/profile"
+    );
+    expect(
+      screen.getByRole("button", { name: "Place order (Cash on delivery)" })
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole("link", { name: "Go to profile" }));
+    expect(callCounts.orderPlace).toBe(0);
+  });
+
+  it("clears the gender prerequisite notice after the auth store user is updated", async () => {
+    signIn(null);
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Please set your gender in your profile before placing an order."
+    );
+
+    act(() => {
+      useAuthStore.setState({
+        user: {
+          id: 7,
+          name: "Ada Lovelace",
+          email: "ada@example.test",
+          gender: "female",
+          role: { id: 2, name: "Customer", slug: "customer" },
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "Please set your gender in your profile before placing an order."
+        )
+      ).toBeNull()
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Place order (Cash on delivery)" })
+      ).toBeEnabled()
+    );
+  });
+
+  it("blocks a selected address without a map link and opens its edit form", async () => {
+    setCheckoutAddressesWithoutMapLink();
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    expect(screen.getAllByText("This address needs a Google Maps link.")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Place order (Cash on delivery)" })
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    expect(await screen.findByLabelText("Recipient name")).toHaveValue("Ali Khan");
+    expect(screen.getByLabelText("Google Maps link")).toHaveValue("");
+  });
+
+  it("saves a map link from the checkout edit form and re-enables ordering", async () => {
+    setCheckoutAddressesWithoutMapLink();
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Add link" }));
+    await user.type(
+      await screen.findByLabelText("Google Maps link"),
+      "https://www.google.com/maps/place/Lahore"
+    );
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText("This address needs a Google Maps link.")
+      ).toBeNull()
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Place order (Cash on delivery)" })
+      ).toBeEnabled()
+    );
+  });
+
+  it("renders the server's gender prerequisite 422 in the existing place-error region", async () => {
+    signIn(null);
+    const { server } = await import("../../test/server");
+    server.use(
+      http.post(ORDERS_URL, () =>
+        HttpResponse.json(
+          { message: "Please set your gender in your profile before placing an order." },
+          { status: 422 }
+        )
+      )
+    );
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    act(() => {
+      useAuthStore.setState({
+        user: {
+          id: 7,
+          name: "Ada Lovelace",
+          email: "ada@example.test",
+          gender: "male",
+          role: { id: 2, name: "Customer", slug: "customer" },
+        },
+      });
+    });
+    const user = userEvent.setup();
+    await clickPlaceOrder(user);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Please set your gender in your profile before placing an order."
+    );
+  });
+
+  it("renders the server's address map-link prerequisite 422 in the existing place-error region", async () => {
+    // The client sees a valid address; the server control simulates a stale
+    // address whose map_link was removed after the checkout data loaded.
+    setServerAddressMapLinkMissing(true);
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    await clickPlaceOrder(user);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Please add a Google Maps link to this address before placing an order."
+    );
+  });
+
+  it("flow: a user without gender sees the card, sets gender in the store, then places an order", async () => {
+    signIn(null);
+    renderWithProviders(<CheckoutView />, { entry: "/checkout" });
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole("radio", { name: /12 Mall Road/ })).toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Please set your gender in your profile before placing an order."
+    );
+    expect(
+      screen.getByRole("button", { name: "Place order (Cash on delivery)" })
+    ).toBeDisabled();
+
+    act(() => {
+      useAuthStore.setState({
+        user: {
+          id: 7,
+          name: "Ada Lovelace",
+          email: "ada@example.test",
+          gender: "male",
+          role: { id: 2, name: "Customer", slug: "customer" },
+        },
+      });
+    });
+    setPlaceOrderUserGender("male");
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Place order (Cash on delivery)" })
+      ).toBeEnabled()
+    );
+    await clickPlaceOrder(user);
+
+    await waitFor(() => expect(callCounts.orderPlace).toBe(1));
+    expect(lastPlaceOrderBody).toEqual({ address_id: testAddresses[0].id });
   });
 });

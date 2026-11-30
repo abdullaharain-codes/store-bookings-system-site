@@ -43,6 +43,15 @@ export const CHECKOUT_ADDRESS_LOADING_LABEL = "Loading addresses";
 export const CHECKOUT_ADDRESS_LOAD_ERROR =
   "We couldn't load your addresses.";
 export const CHECKOUT_ADDRESS_LOAD_RETRY = "Try again";
+export const CHECKOUT_ADDRESS_MAP_LINK_MISSING =
+  "This address needs a Google Maps link.";
+export const CHECKOUT_ADDRESS_ADD_LINK_LABEL = "Add link";
+
+/** Prerequisite notice: fixed in the profile, not inline at checkout. */
+export const CHECKOUT_GENDER_PREREQUISITE_MESSAGE =
+  "Please set your gender in your profile before placing an order.";
+export const CHECKOUT_GENDER_PROFILE_LINK_LABEL = "Go to profile";
+export const CHECKOUT_GENDER_PROFILE_HREF = "/account/profile";
 
 /**
  * Shown for a cart line whose nested product the server did not eager-load.

@@ -25,13 +25,14 @@ Rewritten 2026-11-20 (merged from CLAUDE.md, which is now only a pointer). If so
 - Never claim green without the pasted summary line (Test Files, Tests, exit code). Never use --no-file-parallelism, retries, skipped tests or raised timeouts to get green. Report any failure with file + test + message.
 - Mutation proofs only where the prompt marks [MUTATE]: one-shot, revert by hand, paste the real failure message ("conceptually fails" is not proof).
 - Tests that assert an ABSENCE must first assert the thing was PRESENT (and wait for the populated state) so they cannot pass vacuously.
+- Small UX/usability decisions are made by the agent using standard practice and listed in the report; ask the owner only for product/business decisions.
 - Do not re-do verified work. Do not guess missing context: say UNKNOWN.
 - Frontend VERIFY = full suites (storefront, api-client, ui) once each, one at a time, + tsc -b + storefront build + prerender check (every storefront task) + admin build (when ui or api-client changed) + check-built-css 9/9 for both + lint <= 10 warnings with zero new warnings from new files. Use scripts/verify-frontend.ps1 (section 5).
 - Backend VERIFY = scoped new/changed tests + existing tests of touched code + Pint. Never run the full backend suite for a scoped task.
 
 ## 5. Commands (verified 2026-11-20)
 - Dev ports: storefront 5173, admin 5174, API http://localhost:8000/api/v1.
-- Test totals now: storefront 51 files / 502 tests, packages/api-client 19 / 281, packages/ui 30 / 243 (FE-1 verify, 2026-11-30, all exit 0).
+- Test totals now: storefront 51 files / 513 tests, packages/api-client 19 / 281, packages/ui 30 / 243 (FE-2 verify, 2026-11-30, all exit 0).
 - apps/storefront/vitest.config.ts sets maxWorkers: 4 (owner decision, SUITE-1/2/3: without it the full suite failed 7 to 11 tests per run from CPU contention; with it 5 of 5 runs were clean at about 33-35 s). Do not remove or change it without an owner decision. Do not raise timeouts.
 - Run suites with npx vitest run from apps/storefront, packages/api-client and packages/ui.
 - Typecheck: delete apps/storefront/node_modules/.tmp/*.tsbuildinfo, then npm --workspace storefront-app exec -- tsc -b (exit 0).
@@ -111,7 +112,10 @@ Laravel modules live in server/app/Modules/*; controllers in app/Http/Controller
 - TRACKED (BE8b): admin settings UI for `serviceable_cities` (Stage C). Dev proof scripts remain stale (see BE8a-2 TRACKED).
 - TRACKED (BE7a): notifications are website-only for now; phone/push permission request is a later frontend task.
 - TRACKED (BE7c): holiday-block race with concurrent booking create (not locked); admin UI must show the returned bookings list (Stage C).
-- Queue (the owner sets the order per task): BK-1 done -> BE8a-1 done (gender + address map_link) -> BE8a-2 done (orders + bookings snapshot + complaint fields) -> BE8b done (serviceable cities) -> BE7a done (booking DTO + cancellation reason) -> BE7b done (booking reschedule) -> BE7c done -> FE-1 done -> FE-2 checkout order error prompts -> B5 booking wizard -> BE9 photo -> B6 / B6b / B7 -> Stage C admin -> Phase 12 -> Phase 13.
+- TRACKED (FE-2): `packages/api-client/src/utils/map-link.test.ts` has a UTF-8 BOM; it was not touched here, so no cleanup was needed (clean up if that file is edited later).
+- TRACKED (FE-2): the register mutation proof is indirect (a flow test fails when gender is omitted); add a direct assertion on the register payload's `gender` when register is next touched.
+- TRACKED (FE-2): dev proof scripts remain stale for the new payload contracts: `scripts/addresses-proof.ps1`, `scripts/bookings-proof.ps1`, `scripts/pw-proof.ps1`, `scripts/dev-seed.ps1` (see BE8a-2 TRACKED).
+- Queue (the owner sets the order per task): BK-1 done -> BE8a-1 done (gender + address map_link) -> BE8a-2 done (orders + bookings snapshot + complaint fields) -> BE8b done (serviceable cities) -> BE7a done (booking DTO + cancellation reason) -> BE7b done (booking reschedule) -> BE7c done -> FE-1 done -> FE-2 done -> B5 booking wizard -> BE9 photo -> B6 / B6b / B7 -> Stage C admin -> Phase 12 -> Phase 13.
 
 ## 13. Language and reports
 Write everything (code comments, notes, reports) in plain English. Never translate or reword command output; every count in a report must come from a command you ran. Final report order: A Result (3 lines), B What I did ("I did X because Y; proof: Z"), C Evidence (exact command + pasted output; PROVEN / UNPROVEN / UNKNOWN), D Files changed, E Not done / skipped / surprises, F Questions or risks for the owner, G State after (git count with group counts, "no commit made"). Findings first, concise; list deliberate omissions and surprises.

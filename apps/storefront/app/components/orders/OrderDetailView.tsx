@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { cancelOrder, getOrder, useAuthStore } from "@ecommerce/api-client";
+import {
+  cancelOrder,
+  getOrder,
+  isAllowedMapLink,
+  useAuthStore,
+} from "@ecommerce/api-client";
 import {
   Button,
   ErrorState,
@@ -39,6 +44,7 @@ import {
   ORDER_DETAIL_FALLBACK_LABEL,
   ORDER_DETAIL_ITEMS_LABEL,
   ORDER_DETAIL_LOADING_LABEL,
+  ORDER_DETAIL_MAP_LINK_LABEL,
   ORDER_DETAIL_NOT_FOUND_MESSAGE,
   ORDER_DETAIL_NOT_FOUND_TITLE,
   ORDER_DETAIL_PAYMENT_LABEL,
@@ -279,6 +285,16 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
                   <p className="text-xs text-[var(--color-text-secondary)]">
                     {order.phone}
                   </p>
+                  {order.map_link && isAllowedMapLink(order.map_link) && (
+                    <a
+                      href={order.map_link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="self-start text-sm text-[var(--color-brand-accent)] underline"
+                    >
+                      {ORDER_DETAIL_MAP_LINK_LABEL}
+                    </a>
+                  )}
                 </section>
 
                 <section
