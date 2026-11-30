@@ -154,6 +154,7 @@ describe("AddressesView", () => {
     expect(screen.getByText("Enter a phone number.")).toBeInTheDocument();
     expect(screen.getByText("Enter the first line of the address.")).toBeInTheDocument();
     expect(screen.getByText("Enter a city.")).toBeInTheDocument();
+    expect(screen.getByText("Enter a Google Maps link.")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Recipient name"), "New Person");
     await user.type(screen.getByLabelText("Phone"), "03000000000");
@@ -162,6 +163,10 @@ describe("AddressesView", () => {
     await user.type(screen.getByLabelText("City"), "Lahore");
     await user.type(screen.getByLabelText("Postal code (optional)"), "54000");
     await user.type(screen.getByLabelText("Label (optional)"), "Home");
+    await user.type(
+      screen.getByLabelText("Google Maps link"),
+      "https://www.google.com/maps/place/Lahore"
+    );
 
     let postedBody: Record<string, unknown> | null = null;
     server.use(
@@ -177,6 +182,7 @@ describe("AddressesView", () => {
           city: "Lahore",
           postal_code: "54000",
           label: "Home",
+          map_link: "https://www.google.com/maps/place/Lahore",
           is_default: false,
           created_at: "2026-08-25T10:00:00.000000Z",
           updated_at: "2026-08-25T10:00:00.000000Z",
@@ -197,6 +203,7 @@ describe("AddressesView", () => {
       city: "Lahore",
       postal_code: "54000",
       label: "Home",
+      map_link: "https://www.google.com/maps/place/Lahore",
     });
     expect(Object.prototype.hasOwnProperty.call(postedBody, "is_default")).toBe(false);
 
@@ -231,6 +238,10 @@ describe("AddressesView", () => {
     await user.type(screen.getByLabelText("Phone"), "bad");
     await user.type(screen.getByLabelText("Address line 1"), "1 Test Street");
     await user.type(screen.getByLabelText("City"), "Lahore");
+    await user.type(
+      screen.getByLabelText("Google Maps link"),
+      "https://www.google.com/maps/place/Lahore"
+    );
     await user.click(screen.getByRole("button", { name: "Save address" }));
 
     expect(await screen.findByText("The phone field is invalid.")).toBeInTheDocument();
@@ -254,6 +265,7 @@ describe("AddressesView", () => {
           city: String(body.city),
           postal_code: null,
           label: null,
+          map_link: String(body.map_link),
           is_default: false,
           created_at: "2026-08-25T10:00:00.000000Z",
           updated_at: "2026-08-25T10:00:00.000000Z",
@@ -272,6 +284,10 @@ describe("AddressesView", () => {
     await user.type(screen.getByLabelText("Phone"), "03000000000");
     await user.type(screen.getByLabelText("Address line 1"), "1 Test Street");
     await user.type(screen.getByLabelText("City"), "Lahore");
+    await user.type(
+      screen.getByLabelText("Google Maps link"),
+      "https://www.google.com/maps/place/Lahore"
+    );
 
     const save = screen.getByRole("button", { name: "Save address" });
     const form = save.closest("form");
@@ -349,6 +365,7 @@ describe("AddressesView", () => {
             address_line_2: null,
             city: "Lahore",
             postal_code: "54000",
+            map_link: "https://www.google.com/maps/place/Lahore",
             is_default: true,
             created_at: "2026-08-25T10:00:00.000000Z",
             updated_at: "2026-08-25T10:00:00.000000Z",
@@ -363,6 +380,7 @@ describe("AddressesView", () => {
             address_line_2: null,
             city: "Karachi",
             postal_code: null,
+            map_link: "https://www.google.com/maps/place/Karachi",
             is_default: false,
             created_at: "2026-08-25T10:00:00.000000Z",
             updated_at: "2026-08-25T10:00:00.000000Z",
@@ -379,6 +397,7 @@ describe("AddressesView", () => {
             address_line_2: null,
             city: "Lahore",
             postal_code: "54000",
+            map_link: "https://www.google.com/maps/place/Lahore",
             is_default: true,
             created_at: "2026-08-25T10:00:00.000000Z",
             updated_at: "2026-08-25T10:00:00.000000Z",
@@ -427,6 +446,7 @@ describe("AddressesView", () => {
             address_line_2: "Gulberg III",
             city: "Lahore",
             postal_code: "54000",
+            map_link: "https://www.google.com/maps/place/Lahore",
             is_default: true,
             created_at: "2026-08-25T10:00:00.000000Z",
             updated_at: "2026-08-25T10:00:00.000000Z",
@@ -465,7 +485,7 @@ describe("AddressesView", () => {
           {
             id: 1, user_id: 7, label: "Home", recipient_name: "Ali Khan",
             phone: "03001234567", address_line_1: "12 Mall Road", address_line_2: "Gulberg III",
-            city: "Lahore", postal_code: "54000", is_default: true,
+            city: "Lahore", postal_code: "54000", map_link: "https://www.google.com/maps/place/Lahore", is_default: true,
             created_at: "2026-08-25T10:00:00.000000Z", updated_at: "2026-08-25T10:00:00.000000Z",
           },
         ]);

@@ -11,10 +11,12 @@
  * 255, city 100, postal_code nullable 20, label nullable 50. The server stays
  * authoritative; this only saves a round-trip on the obvious cases.
  */
+import { isAllowedMapLink } from "@ecommerce/api-client";
 import {
   CHECKOUT_FIELD_LABELS,
   CHECKOUT_FIELD_MAX,
   CHECKOUT_FIELD_REQUIRED,
+  CHECKOUT_MAP_LINK_INVALID,
   checkoutLengthError,
 } from "./checkout-copy";
 
@@ -26,6 +28,7 @@ export interface AddressFormValues {
   city: string;
   postal_code: string;
   label: string;
+  map_link: string;
 }
 
 /** An empty form's starting values. */
@@ -37,6 +40,7 @@ export const EMPTY_ADDRESS_FORM: AddressFormValues = {
   city: "",
   postal_code: "",
   label: "",
+  map_link: "",
 };
 
 /**
@@ -53,6 +57,7 @@ export function validateAddressForm(
     "phone",
     "address_line_1",
     "city",
+    "map_link",
   ];
   for (const field of required) {
     if (!values[field].trim()) {
@@ -72,6 +77,10 @@ export function validateAddressForm(
     if (value.length > CHECKOUT_FIELD_MAX[field]) {
       errors[field] = checkoutLengthError(field, CHECKOUT_FIELD_LABELS[field]);
     }
+  }
+
+  if (values.map_link.trim() && !errors.map_link && !isAllowedMapLink(values.map_link)) {
+    errors.map_link = CHECKOUT_MAP_LINK_INVALID;
   }
 
   return errors;

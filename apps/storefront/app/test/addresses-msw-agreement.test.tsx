@@ -64,6 +64,7 @@ describe("addresses MSW agreement (STEP 0 contract)", () => {
       city: "Lahore",
       postal_code: "54000",
       label: "Home",
+      map_link: "https://www.google.com/maps/place/Lahore",
     };
 
     const result = await createAddress(body);
@@ -77,6 +78,7 @@ describe("addresses MSW agreement (STEP 0 contract)", () => {
       city: "Lahore",
       postal_code: "54000",
       label: "Home",
+      map_link: "https://www.google.com/maps/place/Lahore",
       is_default: false,
     });
     expect(recordedRequests).toContain("POST /api/v1/addresses");
@@ -126,6 +128,7 @@ describe("addresses MSW agreement (STEP 0 contract)", () => {
         phone: "",
         address_line_1: "",
         city: "",
+        map_link: "",
       }),
     ).rejects.toMatchObject({
       response: {
@@ -137,6 +140,28 @@ describe("addresses MSW agreement (STEP 0 contract)", () => {
             phone: expect.any(Array),
             address_line_1: expect.any(Array),
             city: expect.any(Array),
+            map_link: expect.any(Array),
+          },
+        },
+      },
+    });
+  });
+
+  it("rejects invalid map_link with 422", async () => {
+    await expect(
+      createAddress({
+        recipient_name: "New Person",
+        phone: "03000000000",
+        address_line_1: "1 Test Street",
+        city: "Lahore",
+        map_link: "https://evil.example.test/maps?q=Lahore",
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: {
+          errors: {
+            map_link: expect.any(Array),
           },
         },
       },

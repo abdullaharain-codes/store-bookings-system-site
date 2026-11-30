@@ -405,6 +405,7 @@ function toCreateAddressData(values: AddressFormValues): CreateAddressData {
     phone: values.phone.trim(),
     address_line_1: values.address_line_1.trim(),
     city: values.city.trim(),
+    map_link: values.map_link.trim(),
   };
   if (values.address_line_2.trim()) data.address_line_2 = values.address_line_2.trim();
   if (values.postal_code.trim()) data.postal_code = values.postal_code.trim();

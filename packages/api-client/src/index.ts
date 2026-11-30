@@ -132,10 +132,11 @@ export {
   type BookingsPaginator,
   type BookingsResponse,
 } from "./bookings";
-export { useAuthStore, type User, type AuthState } from "./stores/auth-store";
+export { useAuthStore, type User, type AuthState, type Gender } from "./stores/auth-store";
 export { usePendingActionStore } from "./stores/pending-action-store";
 export {
   useRedirectAndResume,
   type ResumeFailureReason,
 } from "./hooks/use-redirect-and-resume";
 export { isSafeInternalPath, isSafeApiUrl } from "./utils/safe-path";
+export { isAllowedMapLink } from "./utils/map-link";

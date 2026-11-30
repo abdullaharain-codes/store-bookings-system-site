@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, ErrorState, Input, LoadingSkeleton } from "@ecommerce/ui";
+import { Button, ErrorState, Input, LoadingSkeleton, Select } from "@ecommerce/ui";
 import {
   changePassword,
   getProfile,
   updateProfile,
   useAuthStore,
   type ChangePasswordData,
+  type Gender,
   type UpdateProfileData,
 } from "@ecommerce/api-client";
 import { siteConfig } from "../../config/site";
@@ -31,9 +32,16 @@ export default function ProfileView() {
     queryFn: getProfile,
   });
 
+  const GENDER_OPTIONS: { value: Gender; label: string }[] = [
+    { value: "male", label: "Male" },
+    { value: "female", label: "Female" },
+    { value: "other", label: "Other" },
+  ];
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [gender, setGender] = useState<Gender | "">("");
   const [nameErrors, setNameErrors] = useState<string[]>([]);
+  const [genderErrors, setGenderErrors] = useState<string[]>([]);
 
   const nameSubmittingRef = useRef(false);
 
@@ -41,6 +49,7 @@ export default function ProfileView() {
     if (data?.user) {
       setName(data.user.name || "");
       setEmail(data.user.email || "");
+      setGender(data.user.gender ?? "");
     }
   }, [data?.user]);
 
@@ -48,14 +57,16 @@ export default function ProfileView() {
     mutationFn: (payload: UpdateProfileData) => updateProfile(payload),
     onSuccess: (res) => {
       setNameErrors([]);
+      setGenderErrors([]);
       announce(profileCopy.profileUpdated);
       queryClient.invalidateQueries({ queryKey: queryKeys.profile });
+      const nextUser = { name: res.user.name, gender: res.user.gender ?? null };
       if (authUser) {
-        useAuthStore.setState({ user: { ...authUser, name: res.user.name } });
+        useAuthStore.setState({ user: { ...authUser, ...nextUser } });
       } else {
         const state = useAuthStore.getState();
         if (state.user) {
-          useAuthStore.setState({ user: { ...state.user, name: res.user.name } });
+          useAuthStore.setState({ user: { ...state.user, ...nextUser } });
         }
       }
     },
@@ -66,11 +77,13 @@ export default function ProfileView() {
         return;
       }
       const fieldErrors = getApiFieldErrors(err);
-      if (fieldErrors.name) {
-        setNameErrors(fieldErrors.name);
+      if (fieldErrors.name || fieldErrors.gender) {
+        setNameErrors(fieldErrors.name ?? []);
+        setGenderErrors(fieldErrors.gender ?? []);
         return;
       }
       setNameErrors([userMessageFor(err, profileCopy.genericError)]);
+      setGenderErrors([]);
     },
     onSettled: () => {
       nameSubmittingRef.current = false;
@@ -82,7 +95,12 @@ export default function ProfileView() {
     if (nameSubmittingRef.current) return;
     nameSubmittingRef.current = true;
     setNameErrors([]);
-    updateMutation.mutate({ name });
+    setGenderErrors([]);
+    const payload: UpdateProfileData = { name };
+    if (gender) {
+      payload.gender = gender;
+    }
+    updateMutation.mutate(payload);
   };
 
   // Password form
@@ -186,6 +204,17 @@ export default function ProfileView() {
             {nameErrors.length > 0 && (
               <p id="profile-name-error" className="mt-1 text-sm text-red-600">{nameErrors[0]}</p>
             )}
+          </div>
+          <div>
+            <Select
+              id="profile-gender"
+              label={profileCopy.genderLabel}
+              value={gender}
+              onChange={(e) => setGender(e.target.value as Gender | "")}
+              options={GENDER_OPTIONS}
+              placeholder={profileCopy.genderPlaceholder}
+              error={genderErrors[0]}
+            />
           </div>
           <div>
             <p className="block text-sm font-medium">{profileCopy.emailLabel}</p>

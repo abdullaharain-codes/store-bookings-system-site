@@ -17,7 +17,7 @@
  * current password; the response carries no credential data of any kind.
  */
 import apiClient from "./api-client";
-import type { User } from "./stores/auth-store";
+import type { Gender, User } from "./stores/auth-store";
 
 // ─── Entity types ───────────────────────────────────────────────────────────
 
@@ -40,12 +40,13 @@ export interface ProfileResponse {
 }
 
 /**
- * PUT/PATCH /profile payload. Only `name` is editable (sometimes|string|
- * max:255); email is not part of the contract — sending it is ignored, not
- * applied, and a wrong type/length is a 422.
+ * PUT/PATCH /profile payload. `name` and `gender` are editable (both
+ * sometimes; gender is male|female|other and not clearable). Email is not
+ * part of the contract.
  */
 export interface UpdateProfileData {
   name?: string;
+  gender?: Gender;
 }
 
 /**

@@ -2,6 +2,8 @@ export const profileCopy = {
   title: "My Profile",
   nameLabel: "Name",
   emailLabel: "Email",
+  genderLabel: "Gender",
+  genderPlaceholder: "Select gender",
   emailReadOnlyNote: "Email cannot be changed.",
   profileUpdated: "Profile updated",
   save: "Save",

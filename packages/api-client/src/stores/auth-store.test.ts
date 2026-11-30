@@ -300,7 +300,7 @@ describe("useAuthStore", () => {
 
       await useAuthStore
         .getState()
-        .register("Ada Lovelace", "ada@example.test", "secret", "secret");
+        .register("Ada Lovelace", "ada@example.test", "secret", "secret", "female");
 
       expect(mocks.csrfClient.get).toHaveBeenCalledWith("/sanctum/csrf-cookie");
       expect(mocks.post).toHaveBeenCalledWith("/auth/register", {
@@ -308,6 +308,7 @@ describe("useAuthStore", () => {
         email: "ada@example.test",
         password: "secret",
         password_confirmation: "secret",
+        gender: "female",
       });
       expect(mocks.get).toHaveBeenCalledWith("/auth/user");
     });
@@ -319,7 +320,7 @@ describe("useAuthStore", () => {
 
       await useAuthStore
         .getState()
-        .register("Ada Lovelace", "ada@example.test", "secret", "secret");
+        .register("Ada Lovelace", "ada@example.test", "secret", "secret", "female");
 
       const state = useAuthStore.getState();
       expect(state.user).toEqual(user);
@@ -339,7 +340,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toBe(failure);
 
       const state = useAuthStore.getState();
@@ -372,7 +373,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "short", "short")
+          .register("Ada", "ada@example.test", "short", "short", "female")
       ).rejects.toThrow();
 
       expect(useAuthStore.getState().fieldErrors).toEqual({
@@ -393,7 +394,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
 
       expect(useAuthStore.getState().fieldErrors).toBeNull();
@@ -414,7 +415,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
 
       expect(useAuthStore.getState().fieldErrors).toBeNull();
@@ -432,7 +433,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
 
       const state = useAuthStore.getState();
@@ -454,7 +455,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
 
       const state = useAuthStore.getState();
@@ -473,7 +474,7 @@ describe("useAuthStore", () => {
 
       await useAuthStore
         .getState()
-        .register("Ada", "ada@example.test", "secret", "secret");
+        .register("Ada", "ada@example.test", "secret", "secret", "female");
 
       const state = useAuthStore.getState();
       expect(state.fieldErrors).toBeNull();
@@ -491,7 +492,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
       expect(useAuthStore.getState().fieldErrors).toEqual({ email: ["taken"] });
 
@@ -504,7 +505,7 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
 
       expect(useAuthStore.getState().fieldErrors).toEqual({ name: ["too short"] });
@@ -521,14 +522,14 @@ describe("useAuthStore", () => {
       await expect(
         useAuthStore
           .getState()
-          .register("Ada", "ada@example.test", "secret", "secret")
+          .register("Ada", "ada@example.test", "secret", "secret", "female")
       ).rejects.toThrow();
 
       mocks.post.mockResolvedValueOnce({ data: {} });
       mocks.get.mockResolvedValue({ data: { user } });
       await useAuthStore
         .getState()
-        .register("Ada", "new@example.test", "secret", "secret");
+        .register("Ada", "new@example.test", "secret", "secret", "female");
 
       const state = useAuthStore.getState();
       expect(state.fieldErrors).toBeNull();
@@ -589,7 +590,7 @@ describe("useAuthStore", () => {
 
       await useAuthStore
         .getState()
-        .register("Ada", "ada@example.test", "secret", "secret");
+        .register("Ada", "ada@example.test", "secret", "secret", "female");
 
       expect(useAuthStore.getState().isSessionChecked).toBe(true);
     });

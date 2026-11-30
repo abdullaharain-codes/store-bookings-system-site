@@ -38,6 +38,7 @@ const addressPayload = {
   phone: "03001234567",
   address_line_1: "12 Mall Road",
   city: "Lahore",
+  map_link: "https://www.google.com/maps/place/Lahore",
 };
 
 describe("addresses handler", () => {
@@ -94,6 +95,7 @@ describe("addresses handler", () => {
         phone: "",
         address_line_1: "",
         city: "",
+        map_link: "",
       });
       throw new Error("expected a 422");
     } catch (error) {
@@ -102,6 +104,7 @@ describe("addresses handler", () => {
       expect(Object.keys(data.errors).sort()).toEqual([
         "address_line_1",
         "city",
+        "map_link",
         "phone",
         "recipient_name",
       ]);

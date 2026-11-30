@@ -306,6 +306,8 @@ export const checkoutHandlers = [
       address_line_2: address.address_line_2,
       city: address.city,
       postal_code: address.postal_code,
+      map_link: address.map_link,
+      customer_gender: testUser.gender ?? null,
       subtotal,
       shipping_fee: shippingFee,
       total,

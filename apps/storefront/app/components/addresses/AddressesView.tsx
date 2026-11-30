@@ -4,6 +4,7 @@ import {
   createAddress,
   deleteAddress,
   getAddresses,
+  isAllowedMapLink,
   setDefaultAddress,
   updateAddress,
   type Address,
@@ -42,6 +43,7 @@ import {
   ADDRESSES_ERROR_MESSAGE,
   ADDRESSES_ERROR_TITLE,
   ADDRESSES_LOADING_LABEL,
+  ADDRESSES_MAP_LINK_LABEL,
   ADDRESSES_RETRY_LABEL,
   ADDRESSES_SAVE_ERROR_FALLBACK,
   ADDRESSES_SET_DEFAULT_LABEL,
@@ -58,6 +60,7 @@ function toCreateData(values: AddressFormValues): CreateAddressData {
     city: values.city,
     ...(values.postal_code ? { postal_code: values.postal_code } : {}),
     ...(values.label ? { label: values.label } : {}),
+    map_link: values.map_link,
   };
 }
 
@@ -70,6 +73,7 @@ function toUpdateData(values: AddressFormValues): UpdateAddressData {
     city: values.city,
     postal_code: values.postal_code,
     label: values.label,
+    map_link: values.map_link,
   };
 }
 
@@ -82,6 +86,7 @@ function toFormValues(address: Address): AddressFormValues {
     city: address.city,
     postal_code: address.postal_code ?? "",
     label: address.label ?? "",
+    map_link: address.map_link ?? "",
   };
 }
 
@@ -367,6 +372,16 @@ export default function AddressesView() {
                     {address.address_line_2 ? <p>{address.address_line_2}</p> : null}
                     <p>{address.city}</p>
                     {address.postal_code ? <p>{address.postal_code}</p> : null}
+                    {address.map_link && isAllowedMapLink(address.map_link) ? (
+                      <a
+                        href={address.map_link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[var(--color-brand-accent)] underline"
+                      >
+                        {ADDRESSES_MAP_LINK_LABEL}
+                      </a>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap gap-[var(--space-2)]">
                     {!address.is_default ? (

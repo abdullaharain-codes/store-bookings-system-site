@@ -358,6 +358,10 @@ describe("CheckoutView", () => {
       await user.type(screen.getByLabelText("Phone"), "03001234567");
       await user.type(screen.getByLabelText("Address line 1"), "12 Mall Road");
       await user.type(screen.getByLabelText("City"), "Lahore");
+      await user.type(
+        screen.getByLabelText("Google Maps link"),
+        "https://www.google.com/maps/place/Lahore"
+      );
       await user.click(screen.getByRole("button", { name: "Save address" }));
 
       expect(
@@ -376,6 +380,10 @@ describe("CheckoutView", () => {
       await user.type(screen.getByLabelText("Phone"), "03111222333");
       await user.type(screen.getByLabelText("Address line 1"), "99 New Street");
       await user.type(screen.getByLabelText("City"), "Islamabad");
+      await user.type(
+        screen.getByLabelText("Google Maps link"),
+        "https://www.google.com/maps/place/Islamabad"
+      );
       await user.click(screen.getByRole("button", { name: "Save address" }));
 
       const created = await screen.findByRole("radio", { name: /99 New Street/ });

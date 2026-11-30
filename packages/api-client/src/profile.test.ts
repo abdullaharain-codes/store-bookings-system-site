@@ -22,6 +22,7 @@ const profile: Profile = {
   id: 7,
   name: "Ali",
   email: "customer@example.com",
+  gender: "male",
   role: { id: 2, name: "Customer", slug: "customer" },
   email_verified_at: "2026-09-01T10:00:00.000000Z",
   created_at: "2026-08-20T09:00:00.000000Z",
@@ -54,6 +55,18 @@ describe("profile", () => {
 
     expect(mockPut).toHaveBeenCalledWith("/profile", { name: "Renamed Customer" });
     expect(result).toEqual({ user: { ...profile, name: "Renamed Customer" } });
+  });
+
+  it("updateProfile sends gender when provided", async () => {
+    mockPut.mockResolvedValue({
+      data: { user: { ...profile, gender: "female" } },
+    });
+
+    const data: UpdateProfileData = { gender: "female" };
+    const result = await updateProfile(data);
+
+    expect(mockPut).toHaveBeenCalledWith("/profile", { gender: "female" });
+    expect(result).toEqual({ user: { ...profile, gender: "female" } });
   });
 
   it("changePassword posts the credential payload and returns a bare message", async () => {
