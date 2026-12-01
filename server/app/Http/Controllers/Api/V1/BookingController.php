@@ -8,6 +8,7 @@ use App\Modules\Scheduling\Http\Requests\RescheduleBookingRequest;
 use App\Modules\Scheduling\Http\Requests\StoreBookingRequest;
 use App\Modules\Scheduling\Services\BookingService;
 use App\Modules\Scheduling\Support\BookingRequestData;
+use App\Modules\Scheduling\Support\CustomerBookingPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -15,6 +16,7 @@ class BookingController extends Controller
 {
     public function __construct(
         private readonly BookingService $bookingService,
+        private readonly CustomerBookingPresenter $presenter,
     ) {}
 
     /**
@@ -34,7 +36,7 @@ class BookingController extends Controller
         );
 
         return response()->json([
-            'booking' => $booking->load('service'),
+            'booking' => $this->presenter->present($booking->load('service')),
         ], 201);
     }
 
@@ -45,6 +47,7 @@ class BookingController extends Controller
     public function index(Request $request): JsonResponse
     {
         $bookings = $this->bookingService->listBookings($request->user());
+        $bookings->through(fn (ServiceBooking $booking): array => $this->presenter->present($booking));
 
         return response()->json([
             'bookings' => $bookings,
@@ -61,7 +64,7 @@ class BookingController extends Controller
         $booking = $this->bookingService->getBooking($request->user(), $booking->id);
 
         return response()->json([
-            'booking' => $booking,
+            'booking' => $this->presenter->present($booking),
         ]);
     }
 
@@ -78,7 +81,7 @@ class BookingController extends Controller
         $booking = $this->bookingService->cancelBooking($request->user(), $booking);
 
         return response()->json([
-            'booking' => $booking,
+            'booking' => $this->presenter->present($booking->load('service')),
         ]);
     }
 
@@ -94,7 +97,7 @@ class BookingController extends Controller
         );
 
         return response()->json([
-            'booking' => $newBooking->load('service'),
+            'booking' => $this->presenter->present($newBooking->load('service')),
         ], 201);
     }
 }

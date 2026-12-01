@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Modules\Scheduling\Support\BusinessClock;
+use App\Modules\Scheduling\Support\CancellationCutoff;
 use Illuminate\Database\Eloquent\Model;
 
 class BusinessSetting extends Model
@@ -14,12 +15,16 @@ class BusinessSetting extends Model
     ];
 
     /**
-     * Any saved setting invalidates BusinessClock's memoised timezone, so an
-     * admin change is re-read (once) on the next request and never served stale.
+     * Any saved setting invalidates the memoised timezone and cancellation
+     * cutoff, so an admin change is re-read (once) on the next request and
+     * never served stale.
      */
     protected static function booted(): void
     {
-        static::saved(fn () => BusinessClock::clearMemo());
+        static::saved(function () {
+            BusinessClock::clearMemo();
+            CancellationCutoff::clearMemo();
+        });
     }
 
     public static function getValue(string $key, mixed $default = null): mixed

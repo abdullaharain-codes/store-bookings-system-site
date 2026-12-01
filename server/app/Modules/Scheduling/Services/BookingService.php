@@ -3,7 +3,6 @@
 namespace App\Modules\Scheduling\Services;
 
 use App\Models\Address;
-use App\Models\BusinessSetting;
 use App\Models\Service;
 use App\Models\ServiceBooking;
 use App\Models\User;
@@ -11,6 +10,7 @@ use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Scheduling\Exceptions\SchedulingValidationException;
 use App\Modules\Scheduling\Support\BookingCancellationReasons;
 use App\Modules\Scheduling\Support\BookingRequestData;
+use App\Modules\Scheduling\Support\CancellationCutoff;
 use App\Shared\AuditLogger;
 use App\Shared\Exceptions\ResourceNotFoundException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -33,6 +33,7 @@ class BookingService
         private readonly AuditLogger $auditLogger,
         private readonly NotificationService $notificationService,
         private readonly ServiceableAreaService $serviceableAreas,
+        private readonly CancellationCutoff $cancellationCutoff,
     ) {}
 
     /**
@@ -180,6 +181,7 @@ class BookingService
     public function listBookings(User $user): LengthAwarePaginator
     {
         return ServiceBooking::query()
+            ->with('service')
             ->where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->paginate(15);
@@ -407,6 +409,100 @@ class BookingService
     }
 
     /**
+     * The exact customer cancellation blockers, in the same order the
+     * cancelBooking() guard uses. Ownership is deliberately not part of this
+     * predicate: the caller already performed that check (404, not 422).
+     */
+    public function customerCancelBlockReason(ServiceBooking $booking): ?string
+    {
+        $reason = $this->terminalCancelBlockReason($booking);
+
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        if ($booking->status === 'technician_on_the_way') {
+            return 'This booking cannot be cancelled because the technician is already on the way.';
+        }
+
+        return $this->cancelCutoffBlockReason($booking);
+    }
+
+    /**
+     * The exact customer reschedule blockers, in the same order
+     * rescheduleBooking() uses. The same-slot check is not part of this
+     * predicate because it needs the requested new window.
+     */
+    public function customerRescheduleBlockReason(ServiceBooking $booking): ?string
+    {
+        $reason = $this->rescheduleStatusBlockReason($booking);
+
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        return $this->rescheduleCutoffBlockReason($booking);
+    }
+
+    private function terminalCancelBlockReason(ServiceBooking $booking): ?string
+    {
+        if ($booking->status === 'completed') {
+            return 'A completed booking cannot be cancelled.';
+        }
+
+        if ($booking->status === 'cancelled') {
+            return 'This booking has already been cancelled.';
+        }
+
+        return null;
+    }
+
+    private function rescheduleStatusBlockReason(ServiceBooking $booking): ?string
+    {
+        if ($booking->status === 'completed') {
+            return 'A completed booking cannot be rescheduled.';
+        }
+
+        if ($booking->status === 'cancelled') {
+            return 'A cancelled booking cannot be rescheduled.';
+        }
+
+        if ($booking->status === 'technician_on_the_way') {
+            return 'This booking cannot be rescheduled because the technician is already on the way.';
+        }
+
+        if (! in_array($booking->status, ['pending', 'confirmed'], true)) {
+            return 'Only pending or confirmed bookings can be rescheduled.';
+        }
+
+        return null;
+    }
+
+    private function cancelCutoffBlockReason(ServiceBooking $booking): ?string
+    {
+        $cutoffMinutes = $this->cancellationCutoff->minutes();
+        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
+
+        if (now()->greaterThanOrEqualTo($cutoff)) {
+            return "Bookings can only be cancelled at least {$cutoffMinutes} minutes before the scheduled slot.";
+        }
+
+        return null;
+    }
+
+    private function rescheduleCutoffBlockReason(ServiceBooking $booking): ?string
+    {
+        $cutoffMinutes = $this->cancellationCutoff->minutes();
+        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
+
+        if (now()->greaterThanOrEqualTo($cutoff)) {
+            return "Bookings can only be rescheduled at least {$cutoffMinutes} minutes before the scheduled slot.";
+        }
+
+        return null;
+    }
+
+    /**
      * Cancellation/reschedule rule (PRD §10), enforced in the business layer.
      *
      * Mirrors OrderService::cancelOrder's shape: the caller + explicit
@@ -453,35 +549,13 @@ class BookingService
         //        nothing here). Mirror of OrderService::cancelOrder: a
         //        delivered/completed or already-cancelled record is a
         //        historical fact that must not be rewritten. ──
-        if ($booking->status === 'completed') {
-            throw new SchedulingValidationException(
-                'A completed booking cannot be cancelled.',
-            );
-        }
-
-        if ($booking->status === 'cancelled') {
-            throw new SchedulingValidationException(
-                'This booking has already been cancelled.',
-            );
-        }
-
         // ── 3. Customer cancellation rules (admin bypasses both) ──
-        if (! $isAdmin && $booking->status === 'technician_on_the_way') {
-            throw new SchedulingValidationException(
-                'This booking cannot be cancelled because the technician is already on the way.',
-            );
-        }
+        $blockReason = $isAdmin
+            ? $this->terminalCancelBlockReason($booking)
+            : $this->customerCancelBlockReason($booking);
 
-        $cutoffMinutes = (int) BusinessSetting::getValue('cancellation_cutoff_minutes', 120);
-
-        // Cancelling when now is at/after (slot start - cutoff) is blocked —
-        // includes slots already in progress or in the past.
-        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
-
-        if (! $isAdmin && now()->greaterThanOrEqualTo($cutoff)) {
-            throw new SchedulingValidationException(
-                "Bookings can only be cancelled at least {$cutoffMinutes} minutes before the scheduled slot.",
-            );
+        if ($blockReason !== null) {
+            throw new SchedulingValidationException($blockReason);
         }
 
         $previousStatus = $booking->status;
@@ -535,30 +609,12 @@ class BookingService
             throw new ResourceNotFoundException;
         }
 
-        if ($booking->status === 'completed') {
-            throw new SchedulingValidationException('A completed booking cannot be rescheduled.');
-        }
+        $blockReason = $isAdmin
+            ? $this->rescheduleStatusBlockReason($booking)
+            : $this->customerRescheduleBlockReason($booking);
 
-        if ($booking->status === 'cancelled') {
-            throw new SchedulingValidationException('A cancelled booking cannot be rescheduled.');
-        }
-
-        if ($booking->status === 'technician_on_the_way') {
-            throw new SchedulingValidationException(
-                'This booking cannot be rescheduled because the technician is already on the way.',
-            );
-        }
-
-        if (! in_array($booking->status, ['pending', 'confirmed'], true)) {
-            throw new SchedulingValidationException('Only pending or confirmed bookings can be rescheduled.');
-        }
-
-        $cutoffMinutes = (int) BusinessSetting::getValue('cancellation_cutoff_minutes', 120);
-        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
-        if (! $isAdmin && now()->greaterThanOrEqualTo($cutoff)) {
-            throw new SchedulingValidationException(
-                "Bookings can only be rescheduled at least {$cutoffMinutes} minutes before the scheduled slot.",
-            );
+        if ($blockReason !== null) {
+            throw new SchedulingValidationException($blockReason);
         }
 
         if ($booking->scheduled_slot_start->equalTo($startsAt) && $booking->scheduled_slot_end->equalTo($endsAt)) {
@@ -574,22 +630,8 @@ class BookingService
                 throw new ResourceNotFoundException;
             }
 
-            if ($booking->status === 'completed') {
-                throw new SchedulingValidationException('A completed booking cannot be rescheduled.');
-            }
-
-            if ($booking->status === 'cancelled') {
-                throw new SchedulingValidationException('A cancelled booking cannot be rescheduled.');
-            }
-
-            if ($booking->status === 'technician_on_the_way') {
-                throw new SchedulingValidationException(
-                    'This booking cannot be rescheduled because the technician is already on the way.',
-                );
-            }
-
-            if (! in_array($booking->status, ['pending', 'confirmed'], true)) {
-                throw new SchedulingValidationException('Only pending or confirmed bookings can be rescheduled.');
+            if (($blockReason = $this->rescheduleStatusBlockReason($booking)) !== null) {
+                throw new SchedulingValidationException($blockReason);
             }
 
             $previousStatus = $booking->status;

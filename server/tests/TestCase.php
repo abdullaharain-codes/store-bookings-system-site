@@ -4,6 +4,7 @@ namespace Tests;
 
 use App\Models\BusinessSetting;
 use App\Modules\Scheduling\Support\BusinessClock;
+use App\Modules\Scheduling\Support\CancellationCutoff;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Schema;
 
@@ -18,6 +19,8 @@ abstract class TestCase extends BaseTestCase
         // an earlier test would leak into this one (the pin below is a query-
         // builder update, which fires no Eloquent event to clear it).
         BusinessClock::clearMemo();
+        // BE7d - the cancellation cutoff memo is process-static too.
+        CancellationCutoff::clearMemo();
 
         // TASK TZ1 - pin the business timezone to UTC for the whole suite.
         //
