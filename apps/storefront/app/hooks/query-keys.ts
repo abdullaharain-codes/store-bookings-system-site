@@ -16,6 +16,10 @@ export const queryKeys = {
   addresses: ["addresses"] as const,
   /** The user's orders list (account area). */
   orders: ["orders"] as const,
+  /** The user's bookings list (account area; B5-2 will consume it). */
+  bookings: ["bookings"] as const,
+  /** One booking by id (the /account/bookings/:id detail page). */
+  booking: (bookingId: number) => ["bookings", bookingId] as const,
   /** The user's profile. */
   profile: ["profile"] as const,
   /** The user's orders list for a specific page (kept under the same family for invalidations). */
@@ -46,6 +50,13 @@ export const queryKeys = {
   /** The /services listing grid (TASK B3-3). One entry per page, so changing
    *  the page keys a NEW request instead of reusing a stale one. */
   servicesList: (page: number) => ["services", "list", page] as const,
+  /** The wizard's full published-service picker (per_page 48, no filters). */
+  bookingServices: ["services", "booking"] as const,
+  /** One availability lookup (the wizard's step 3 date/slot query). */
+  serviceAvailability: (slug: string, date: string, mode?: string) =>
+    ["services", "availability", slug, date, mode ?? "day"] as const,
+  /** Public serviceable-city list (wizard step 4). */
+  serviceableAreas: ["serviceable-areas"] as const,
   /** Single-service resolution by slug (the /service/:slug detail page). */
   serviceBySlug: (slug: string) => ["services", "by-slug", slug] as const,
   /** Home "Customer Reviews" showcase (TASK B2e-1): first page of the

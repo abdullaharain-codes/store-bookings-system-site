@@ -1,17 +1,12 @@
-/**
- * Placeholder booking index (wizard start) — inside the booking layout's
- * <main id="main-content">. Step flow (service → slot → details → confirm)
- * arrives with the booking task.
- */
-export function meta() {
-  return [{ title: "Booking — TechFix" }];
-}
+import { BookingWizard } from "../components/booking/BookingWizard";
 
+/**
+ * /booking (TASK B5-1) — the public multi-step wizard. The route stays thin:
+ * the wizard owns the store, queries, document title and single h1. It is
+ * deliberately NOT behind require-auth (guests can fill steps 1-4) and is
+ * excluded from prerender(), because a per-user booking surface must stay pure
+ * CSR.
+ */
 export default function BookingIndex() {
-  return (
-    <>
-      <h1>Booking</h1>
-      <p>Booking wizard placeholder — step flow arrives with the booking task.</p>
-    </>
-  );
+  return <BookingWizard />;
 }

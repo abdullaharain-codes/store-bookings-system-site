@@ -17,12 +17,18 @@ import {
   createBooking,
   getBooking,
   getBookings,
+  getServiceableAreas,
   getServiceAvailability,
+  rescheduleBooking,
+  DEVICE_TYPES,
+  ISSUE_TYPES,
 } from "./bookings";
 import type {
   Booking,
   CreateBookingData,
+  RescheduleBookingData,
   ServiceAvailabilityResponse,
+  ServiceableAreasResponse,
 } from "./bookings";
 
 const bookingService = {
@@ -48,8 +54,22 @@ const booking: Booking = {
   scheduled_slot_end: "2026-11-24T10:00:00.000000Z",
   status: "pending",
   problem_description: "AC not cooling",
+  issue_type: "hardware",
+  device_type: "laptop",
+  brand: "Dell",
+  model: "XPS 13",
+  recipient_name: "Ali Khan",
+  phone: "03001234567",
+  address_line_1: "12 Mall Road",
+  address_line_2: "Gulberg III",
+  city: "Lahore",
+  postal_code: "54000",
+  map_link: "https://www.google.com/maps/place/Lahore",
+  customer_gender: "male",
   final_price: null,
   cancelled_at: null,
+  cancellation_reason: null,
+  cancellation_note: null,
   rescheduled_from_id: null,
   created_at: "2026-11-23T10:00:00.000000Z",
   updated_at: "2026-11-23T10:00:00.000000Z",
@@ -66,6 +86,20 @@ const createBookingResponse: { booking: Booking } = {
     scheduled_slot_end: "2026-11-24T10:00:00.000000Z",
     status: "pending",
     problem_description: "AC not cooling",
+    issue_type: "hardware",
+    device_type: "laptop",
+    brand: "Dell",
+    model: "XPS 13",
+    recipient_name: "Ali Khan",
+    phone: "03001234567",
+    address_line_1: "12 Mall Road",
+    address_line_2: "Gulberg III",
+    city: "Lahore",
+    postal_code: "54000",
+    map_link: "https://www.google.com/maps/place/Lahore",
+    customer_gender: "male",
+    cancellation_reason: null,
+    cancellation_note: null,
     created_at: "2026-11-23T10:00:00.000000Z",
     updated_at: "2026-11-23T10:00:00.000000Z",
     service: bookingService,
@@ -84,7 +118,21 @@ const createPayload: CreateBookingData = {
   scheduled_slot_start: "2026-11-24T09:00:00+05:00",
   scheduled_slot_end: "2026-11-24T10:00:00+05:00",
   address_id: 4,
+  issue_type: "hardware",
+  device_type: "laptop",
+  brand: "Dell",
+  model: "XPS 13",
   problem_description: "AC not cooling",
+};
+
+const serviceableAreas: ServiceableAreasResponse = {
+  cities: ["Karachi", "Lahore"],
+  restricted: true,
+};
+
+const reschedulePayload: RescheduleBookingData = {
+  scheduled_slot_start: "2026-11-25T09:00:00+05:00",
+  scheduled_slot_end: "2026-11-25T10:00:00+05:00",
 };
 
 function apiError(status: number, data: Record<string, unknown>) {
@@ -301,5 +349,86 @@ describe("bookings", () => {
   it("cancelBooking propagates 401", async () => {
     mockPost.mockRejectedValue(apiError(401, { message: "Unauthenticated." }));
     await expect(cancelBooking(11)).rejects.toMatchObject({ response: { status: 401 } });
+  });
+
+  it("exports the server issue and device enums once", () => {
+    expect(ISSUE_TYPES).toEqual(["hardware", "software", "network", "other"]);
+    expect(DEVICE_TYPES).toEqual([
+      "laptop",
+      "desktop",
+      "printer",
+      "router",
+      "other",
+    ]);
+  });
+
+  it("getServiceableAreas calls GET /serviceable-areas and returns cities/restricted", async () => {
+    mockGet.mockResolvedValue({ data: serviceableAreas });
+
+    const result = await getServiceableAreas();
+
+    expect(mockGet).toHaveBeenCalledWith("/serviceable-areas");
+    expect(result).toEqual(serviceableAreas);
+  });
+
+  it("getServiceableAreas propagates 429 and 500", async () => {
+    mockGet.mockRejectedValueOnce(apiError(429, { message: "Too Many Attempts." }));
+    await expect(getServiceableAreas()).rejects.toMatchObject({ response: { status: 429 } });
+
+    mockGet.mockRejectedValueOnce(apiError(500, { message: "Server Error" }));
+    await expect(getServiceableAreas()).rejects.toMatchObject({ response: { status: 500 } });
+  });
+
+  it("rescheduleBooking POSTs the exact window to /bookings/{id}/reschedule and unwraps 201", async () => {
+    const rescheduled = {
+      ...booking,
+      id: 12,
+      rescheduled_from_id: 11,
+      scheduled_slot_start: "2026-11-25T09:00:00.000000Z",
+      scheduled_slot_end: "2026-11-25T10:00:00.000000Z",
+    };
+    mockPost.mockResolvedValue({ data: { booking: rescheduled }, status: 201 });
+
+    const result = await rescheduleBooking(11, reschedulePayload);
+
+    expect(mockPost).toHaveBeenCalledWith(
+      "/bookings/11/reschedule",
+      reschedulePayload,
+    );
+    expect(result.booking).toMatchObject({
+      id: 12,
+      rescheduled_from_id: 11,
+      status: "pending",
+    });
+  });
+
+  it("rescheduleBooking propagates 404, 422 and 401", async () => {
+    mockPost.mockRejectedValueOnce(apiError(404, { message: "Not Found" }));
+    await expect(
+      rescheduleBooking(11, reschedulePayload),
+    ).rejects.toMatchObject({ response: { status: 404 } });
+
+    mockPost.mockRejectedValueOnce(
+      apiError(422, {
+        message:
+          "This time slot is no longer available. Please choose a different time.",
+      }),
+    );
+    await expect(
+      rescheduleBooking(11, reschedulePayload),
+    ).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: {
+          message:
+            "This time slot is no longer available. Please choose a different time.",
+        },
+      },
+    });
+
+    mockPost.mockRejectedValueOnce(apiError(401, { message: "Unauthenticated." }));
+    await expect(
+      rescheduleBooking(11, reschedulePayload),
+    ).rejects.toMatchObject({ response: { status: 401 } });
   });
 });

@@ -712,6 +712,8 @@ export const callCounts = {
   bookingCreate: 0,
   bookingCancel: 0,
   bookingAvailability: 0,
+  bookingReschedule: 0,
+  serviceableAreas: 0,
   reset() {
     this.login = 0;
     this.register = 0;
@@ -742,6 +744,8 @@ export const callCounts = {
     this.bookingCreate = 0;
     this.bookingCancel = 0;
     this.bookingAvailability = 0;
+    this.bookingReschedule = 0;
+    this.serviceableAreas = 0;
   },
 };
 

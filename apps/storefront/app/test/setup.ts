@@ -38,6 +38,7 @@ import {
 import { setWishlistError, setWishlistSource } from "./handlers-wishlist";
 import { resetProfileUpdateTracking, setAddressesSourceAccount, setPasswordChangeError, setProfileDelay, setProfileSource } from "./handlers-account";
 import { resetBookingsSource, setBookingCancelCutoffError, setBookingConflictError } from "./handlers-bookings";
+import { clearBookingWizardDraft } from "../components/booking/booking-wizard-store";
 import { recordedRequests } from "./server";
 
 configure({ asyncUtilTimeout: 3000 });
@@ -94,6 +95,7 @@ afterEach(() => {
   resetBookingsSource();
   setBookingConflictError(false);
   setBookingCancelCutoffError(false);
+  clearBookingWizardDraft();
 });
 
 afterAll(() => {

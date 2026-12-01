@@ -7,17 +7,48 @@
  * - GET    /bookings                    -> 200 { bookings: paginator } (no service eager load)
  * - GET    /bookings/{id}               -> 200 { booking } (loads service)
  * - POST   /bookings/{id}/cancel        -> 200 { booking }
+ * - POST   /bookings/{id}/reschedule    -> 201 { booking } (new booking)
+ * - GET    /serviceable-areas           -> 200 { cities, restricted }
  * - GET    /services/{slug}/availability?date=YYYY-MM-DD[&mode=nearest]
  *                                       -> 200 { service, date, timezone, slots, nearest_slot? }
  *
  * Availability lives here (not services.ts) because BK-0 allowed files include
  * bookings.ts but not services.ts; it is exported from the package index.
- *
- * No customer reschedule endpoint exists in server/routes/api.php. No
- * attachments in StoreBookingRequest.
+ * No attachments are accepted by StoreBookingRequest (BE9 adds the photo).
  */
 import apiClient from "./api-client";
 import type { Paginator } from "./catalog";
+import type { Gender } from "./stores/auth-store";
+
+// --- Shared complaint enums (mirror the server constants) -------------------
+
+/**
+ * Mirrors App\Modules\Scheduling\Support\BookingIssueTypes::all(). Exported
+ * once here so the wizard, MSW and tests cannot drift from the server enum.
+ */
+export const ISSUE_TYPES = [
+  "hardware",
+  "software",
+  "network",
+  "other",
+] as const;
+
+export type IssueType = (typeof ISSUE_TYPES)[number];
+
+/**
+ * Mirrors App\Modules\Scheduling\Support\BookingDeviceTypes::all().
+ */
+export const DEVICE_TYPES = [
+  "laptop",
+  "desktop",
+  "printer",
+  "router",
+  "other",
+] as const;
+
+export type DeviceType = (typeof DEVICE_TYPES)[number];
+
+export type BookingCancellationReason = "customer" | "rescheduled" | "admin";
 
 // --- Entity types -----------------------------------------------------------
 
@@ -52,8 +83,23 @@ export interface Booking {
   scheduled_slot_end: string;
   status: BookingStatus;
   problem_description: string | null;
+  issue_type: IssueType | null;
+  device_type: DeviceType | null;
+  brand: string | null;
+  model: string | null;
+  /** Immutable address snapshot captured when the booking was created. */
+  recipient_name: string | null;
+  phone: string | null;
+  address_line_1: string | null;
+  address_line_2: string | null;
+  city: string | null;
+  postal_code: string | null;
+  map_link: string | null;
+  customer_gender: Gender | null;
   final_price?: string | null;
   cancelled_at?: string | null;
+  cancellation_reason?: BookingCancellationReason | null;
+  cancellation_note?: string | null;
   rescheduled_from_id?: number | null;
   created_at?: string;
   updated_at?: string;
@@ -86,10 +132,25 @@ export interface ServiceAvailabilityResponse {
 
 export interface CreateBookingData {
   service_id: number;
+  /** Exact availability window. The server normalizes it to UTC. */
   scheduled_slot_start: string;
   scheduled_slot_end: string;
-  address_id?: number | null;
-  problem_description?: string | null;
+  address_id: number;
+  issue_type: IssueType;
+  device_type: DeviceType;
+  brand: string;
+  model?: string | null;
+  problem_description: string;
+}
+
+export interface RescheduleBookingData {
+  scheduled_slot_start: string;
+  scheduled_slot_end: string;
+}
+
+export interface ServiceableAreasResponse {
+  cities: string[];
+  restricted: boolean;
 }
 
 export interface BookingResponse {
@@ -140,5 +201,24 @@ export async function getBooking(id: number): Promise<BookingResponse> {
 
 export async function cancelBooking(id: number): Promise<BookingResponse> {
   const { data } = await apiClient.post<BookingResponse>(`/bookings/${id}/cancel`);
+  return data;
+}
+
+export async function rescheduleBooking(
+  id: number,
+  payload: RescheduleBookingData,
+): Promise<BookingResponse> {
+  const { data } = await apiClient.post<BookingResponse>(
+    `/bookings/${id}/reschedule`,
+    payload,
+  );
+  return data;
+}
+
+/** Public endpoint: the cities the business currently serves. No auth. */
+export async function getServiceableAreas(): Promise<ServiceableAreasResponse> {
+  const { data } = await apiClient.get<ServiceableAreasResponse>(
+    "/serviceable-areas",
+  );
   return data;
 }
