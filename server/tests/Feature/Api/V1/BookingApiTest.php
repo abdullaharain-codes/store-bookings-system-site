@@ -23,6 +23,23 @@ beforeEach(function () {
 
 // ─── Authorization ──────────────────────────────────────────────────────────
 
+function bookingApiPayload(Service $service, Address $address, array $overrides = []): array
+{
+    $start = now()->addDays(1)->startOfHour();
+
+    return array_merge([
+        'service_id' => $service->id,
+        'scheduled_slot_start' => $start->format('Y-m-d H:i:s'),
+        'scheduled_slot_end' => $start->copy()->addMinutes(60)->format('Y-m-d H:i:s'),
+        'address_id' => $address->id,
+        'issue_type' => 'hardware',
+        'device_type' => 'laptop',
+        'brand' => 'Dell',
+        'model' => 'XPS 15',
+        'problem_description' => 'Printer keeps jamming during long jobs.',
+    ], $overrides);
+}
+
 test('guest gets 401 on every booking endpoint', function () {
     $this->postJson('/api/v1/bookings', [])->assertStatus(401);
     $this->getJson('/api/v1/bookings')->assertStatus(401);
@@ -38,13 +55,11 @@ test('authenticated user can book a published service slot', function () {
     $start = now()->addDays(1)->startOfHour();
     $end = $start->copy()->addMinutes(60);
 
-    $response = $this->actingAs($this->user)->postJson('/api/v1/bookings', [
-        'service_id' => $service->id,
+    $response = $this->actingAs($this->user)->postJson('/api/v1/bookings', bookingApiPayload($service, $address, [
         'scheduled_slot_start' => $start->format('Y-m-d H:i:s'),
         'scheduled_slot_end' => $end->format('Y-m-d H:i:s'),
-        'address_id' => $address->id,
         'problem_description' => 'Printer keeps jamming',
-    ]);
+    ]));
 
     $response->assertCreated()
         ->assertJsonStructure([
@@ -76,6 +91,12 @@ test('store validates required fields and slot ordering', function () {
         'service_id' => 999999,
         'scheduled_slot_start' => now()->addDays(1)->format('Y-m-d H:i:s'),
         'scheduled_slot_end' => now()->addDays(1)->subMinutes(60)->format('Y-m-d H:i:s'),
+        'address_id' => Address::factory()->create(['user_id' => $this->user->id])->id,
+        'issue_type' => 'hardware',
+        'device_type' => 'laptop',
+        'brand' => 'Dell',
+        'model' => 'XPS 15',
+        'problem_description' => 'Printer keeps jamming during long jobs.',
     ]);
 
     $endBeforeStart->assertStatus(422)
@@ -94,11 +115,11 @@ test('store rejects an already-taken window with 422', function () {
         'scheduled_slot_end' => $end,
     ]);
 
-    $response = $this->actingAs($this->user)->postJson('/api/v1/bookings', [
-        'service_id' => $service->id,
+    $address = Address::factory()->create(['user_id' => $this->user->id]);
+    $response = $this->actingAs($this->user)->postJson('/api/v1/bookings', bookingApiPayload($service, $address, [
         'scheduled_slot_start' => $start->format('Y-m-d H:i:s'),
         'scheduled_slot_end' => $end->format('Y-m-d H:i:s'),
-    ]);
+    ]));
 
     $response->assertStatus(422)
         ->assertJsonPath('message', 'This time slot is no longer available. Please choose a different time.');
@@ -108,11 +129,11 @@ test('store rejects an unpublished service (404, indistinguishable from missing)
     $service = Service::factory()->create(['is_published' => false]);
     $start = now()->addDays(1)->startOfHour();
 
-    $response = $this->actingAs($this->user)->postJson('/api/v1/bookings', [
-        'service_id' => $service->id,
+    $address = Address::factory()->create(['user_id' => $this->user->id]);
+    $response = $this->actingAs($this->user)->postJson('/api/v1/bookings', bookingApiPayload($service, $address, [
         'scheduled_slot_start' => $start->format('Y-m-d H:i:s'),
         'scheduled_slot_end' => $start->copy()->addMinutes(60)->format('Y-m-d H:i:s'),
-    ]);
+    ]));
 
     $response->assertStatus(404)
         ->assertJsonPath('message', 'Not Found');
@@ -130,6 +151,11 @@ test('store rejects an address belonging to another user (IDOR)', function () {
         'scheduled_slot_start' => $start->format('Y-m-d H:i:s'),
         'scheduled_slot_end' => $start->copy()->addMinutes(60)->format('Y-m-d H:i:s'),
         'address_id' => $otherAddress->id,
+        'issue_type' => 'hardware',
+        'device_type' => 'laptop',
+        'brand' => 'Dell',
+        'model' => 'XPS 15',
+        'problem_description' => 'Printer keeps jamming during long jobs.',
     ]);
 
     $response->assertStatus(404)
@@ -175,6 +201,22 @@ test('authenticated user can view their booking detail', function () {
         ->assertJsonPath('booking.id', $booking->id)
         ->assertJsonPath('booking.status', 'confirmed')
         ->assertJsonStructure(['booking' => ['service']]);
+});
+
+test('booking show and list responses include cancellation reason fields', function () {
+    $booking = ServiceBooking::factory()->cancelled()->create(['user_id' => $this->user->id]);
+
+    $show = $this->actingAs($this->user)->getJson("/api/v1/bookings/{$booking->id}");
+
+    $show->assertOk()
+        ->assertJsonPath('booking.cancellation_reason', 'customer')
+        ->assertJsonPath('booking.cancellation_note', null);
+
+    $list = $this->actingAs($this->user)->getJson('/api/v1/bookings');
+
+    $list->assertOk()
+        ->assertJsonPath('bookings.data.0.cancellation_reason', 'customer')
+        ->assertJsonPath('bookings.data.0.cancellation_note', null);
 });
 
 test('user cannot view another users booking (IDOR)', function () {
@@ -251,4 +293,101 @@ test('customer cannot cancel another users booking via HTTP (IDOR)', function ()
         'id' => $booking->id,
         'status' => 'confirmed',
     ]);
+});
+
+// ��� POST /bookings/{booking}/reschedule (BE7b) ����������������������������
+
+test('guest cannot reschedule a booking', function () {
+    $booking = ServiceBooking::factory()->confirmed()->create();
+
+    $this->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(8)->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(9)->toIso8601String(),
+    ])->assertStatus(401);
+});
+
+test('customer can reschedule their own booking and receives 201 with new booking', function () {
+    $service = Service::factory()->create(['is_published' => true]);
+    $address = Address::factory()->create(['user_id' => $this->user->id]);
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $this->user->id,
+        'service_id' => $service->id,
+        'address_id' => $address->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $newStart = now()->addHours(8)->startOfHour();
+    $newEnd = $newStart->copy()->addMinutes(60);
+
+    $response = $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => $newStart->toIso8601String(),
+        'scheduled_slot_end' => $newEnd->toIso8601String(),
+    ]);
+
+    $response->assertStatus(201)
+        ->assertJsonPath('booking.status', 'confirmed')
+        ->assertJsonPath('booking.rescheduled_from_id', $booking->id);
+
+    $this->assertDatabaseHas('service_bookings', [
+        'id' => $booking->id,
+        'status' => 'cancelled',
+        'cancellation_reason' => 'rescheduled',
+    ]);
+});
+
+test('customer reschedule returns 404 for foreign booking', function () {
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $this->otherUser->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(8)->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(9)->toIso8601String(),
+    ])->assertStatus(404);
+
+    expect($booking->fresh()->status)->toBe('confirmed');
+});
+
+test('customer reschedule is blocked by cutoff and validation errors are 422', function () {
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $this->user->id,
+        'scheduled_slot_start' => now()->addHour()->startOfHour(),
+        'scheduled_slot_end' => now()->addHour()->startOfHour()->addMinutes(60),
+    ]);
+
+    $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(8)->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(9)->toIso8601String(),
+    ])->assertStatus(422);
+
+    $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(9)->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(8)->toIso8601String(),
+    ])->assertStatus(422)->assertJsonValidationErrors(['scheduled_slot_end']);
+
+    $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['scheduled_slot_start', 'scheduled_slot_end']);
+});
+
+test('customer can reschedule a booking whose service was unpublished after booking', function () {
+    $service = Service::factory()->create(['is_published' => true]);
+    $address = Address::factory()->create(['user_id' => $this->user->id]);
+    $booking = ServiceBooking::factory()->confirmed()->create([
+        'user_id' => $this->user->id,
+        'service_id' => $service->id,
+        'address_id' => $address->id,
+        'scheduled_slot_start' => now()->addHours(5)->startOfHour(),
+        'scheduled_slot_end' => now()->addHours(5)->startOfHour()->addMinutes(60),
+    ]);
+
+    $service->update(['is_published' => false]);
+
+    $this->actingAs($this->user)->postJson("/api/v1/bookings/{$booking->id}/reschedule", [
+        'scheduled_slot_start' => now()->addHours(8)->startOfHour()->toIso8601String(),
+        'scheduled_slot_end' => now()->addHours(9)->startOfHour()->toIso8601String(),
+    ])->assertStatus(201);
 });

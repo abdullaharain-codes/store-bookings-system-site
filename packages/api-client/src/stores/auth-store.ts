@@ -11,10 +11,13 @@ const csrfClient = axios.create({
   withCredentials: true,
 });
 
+export type Gender = "male" | "female" | "other";
+
 export interface User {
   id: number;
   name: string;
   email: string;
+  gender?: Gender | null;
   role: { id: number; name: string; slug: string } | null;
 }
 
@@ -76,7 +79,8 @@ export interface AuthState {
     name: string,
     email: string,
     password: string,
-    passwordConfirmation: string
+    passwordConfirmation: string,
+    gender: Gender
   ) => Promise<void>;
   logout: () => Promise<void>;
   fetchUser: () => Promise<void>;
@@ -116,7 +120,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  register: async (name, email, password, passwordConfirmation) => {
+  register: async (name, email, password, passwordConfirmation, gender) => {
     set({ isLoading: true, error: null, fieldErrors: null });
     try {
       await csrfClient.get("/sanctum/csrf-cookie");
@@ -125,6 +129,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         email,
         password,
         password_confirmation: passwordConfirmation,
+        gender,
       });
       const { data } = await apiClient.get("/auth/user");
       set({

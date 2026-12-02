@@ -1,20 +1,26 @@
 import { describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
 import {
   getProducts,
   getReviewShowcase,
   getServices,
   getShippingFee,
+  useAuthStore,
 } from "@ecommerce/api-client";
 import {
   callCounts,
   productRequests,
+  REGISTER_URL,
   reviewShowcaseRequests,
   servicesListRequests,
+  session,
   setServicesListSource,
   setShippingFeeSource,
   testProducts,
   testServices,
+  testUser,
 } from "./handlers";
+import { server } from "./server";
 
 /**
  * These exercise the real client functions against the real MSW handlers, so
@@ -230,5 +236,47 @@ describe("shipping-fee handler", () => {
     const result = await getShippingFee();
 
     expect(result.shipping_fee).toBe("999.00");
+  });
+});
+
+describe("register handler agreement", () => {
+  it("requires gender enum and returns created user with gender", async () => {
+    session.end();
+    useAuthStore.setState({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      error: null,
+      fieldErrors: null,
+      isSessionChecked: false,
+    });
+    let registerBody: Record<string, unknown> | null = null;
+    server.use(
+      http.post(REGISTER_URL, async ({ request }) => {
+        registerBody = (await request.json()) as Record<string, unknown>;
+        session.start();
+        return HttpResponse.json(
+          { user: { ...testUser, name: registerBody.name, gender: registerBody.gender } },
+          { status: 201 },
+        );
+      }),
+      http.get("http://localhost:8000/api/v1/auth/user", () => {
+        if (!session.active) {
+          return HttpResponse.json({ message: "Unauthenticated." }, { status: 401 });
+        }
+        return HttpResponse.json({ user: { ...testUser, name: "Ada Lovelace", gender: "female" } });
+      }),
+    );
+
+    await useAuthStore.getState().register(
+      "Ada Lovelace",
+      "ada@example.test",
+      "secret123",
+      "secret123",
+      "female"
+    );
+
+    expect(registerBody).toMatchObject({ gender: "female", name: "Ada Lovelace" });
+    expect(useAuthStore.getState().user?.gender).toBe("female");
   });
 });

@@ -7,8 +7,8 @@ import { useAuthStore } from "@ecommerce/api-client";
 import { AnnouncerProvider } from "../components/common/Announcer";
 import AccountIndex from "../routes/account._index";
 import AddressesView from "../components/addresses/AddressesView";
-import { session } from "./handlers";
-import { resetAddressesSource, setAddressesSource } from "./handlers-addresses";
+import { callCounts, session } from "./handlers";
+import { getAddressesSource, resetAddressesSource, setAddressesSource } from "./handlers-addresses";
 
 const testUser = {
   id: 7,
@@ -53,6 +53,7 @@ describe("addresses flow", () => {
         address_line_2: null,
         city: "Lahore",
         postal_code: "54000",
+        map_link: "https://www.google.com/maps/place/Lahore",
         is_default: true,
         created_at: "2026-08-25T10:00:00.000000Z",
         updated_at: "2026-08-25T10:00:00.000000Z",
@@ -79,6 +80,10 @@ describe("addresses flow", () => {
     await user.type(screen.getByLabelText("Phone"), "03000000000");
     await user.type(screen.getByLabelText("Address line 1"), "99 New Street");
     await user.type(screen.getByLabelText("City"), "Karachi");
+    await user.type(
+      screen.getByLabelText("Google Maps link"),
+      "https://www.google.com/maps/place/Karachi"
+    );
     await user.click(screen.getByRole("button", { name: "Save address" }));
 
     expect(await screen.findByText("99 New Street")).toBeInTheDocument();
@@ -107,5 +112,45 @@ describe("addresses flow", () => {
     await waitFor(() =>
       expect(screen.queryByText("12 Mall Road")).not.toBeInTheDocument(),
     );
+  });
+
+  it("add address invalid link shows field error and makes no request, valid link posts map_link", async () => {
+    const user = userEvent.setup();
+    setAddressesSource([]);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AnnouncerProvider>
+          <MemoryRouter initialEntries={["/account/addresses"]}>
+            <Routes>
+              <Route path="/account/addresses" element={<AddressesView />} />
+            </Routes>
+          </MemoryRouter>
+        </AnnouncerProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("button", { name: "Add address" });
+    await user.click(screen.getByRole("button", { name: "Add address" }));
+
+    await user.type(screen.getByLabelText("Recipient name"), "New Person");
+    await user.type(screen.getByLabelText("Phone"), "03000000000");
+    await user.type(screen.getByLabelText("Address line 1"), "1 Test Street");
+    await user.type(screen.getByLabelText("City"), "Lahore");
+    await user.type(screen.getByLabelText("Google Maps link"), "not-a-link");
+
+    const before = callCounts.addressCreate;
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+
+    expect(await screen.findByText("Enter a valid Google Maps link (https).")).toBeInTheDocument();
+    expect(callCounts.addressCreate).toBe(before);
+
+    const mapLinkInput = screen.getByLabelText("Google Maps link");
+    await user.clear(mapLinkInput);
+    await user.type(mapLinkInput, "https://www.google.com/maps/place/Lahore");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+
+    await waitFor(() => expect(callCounts.addressCreate).toBe(before + 1));
+    expect(getAddressesSource().some((a) => a.map_link === "https://www.google.com/maps/place/Lahore")).toBe(true);
   });
 });

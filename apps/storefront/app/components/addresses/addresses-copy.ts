@@ -37,3 +37,5 @@ export const ADDRESSES_DELETE_ERROR_FALLBACK =
   "We couldn't delete that address. Please try again.";
 export const ADDRESSES_DEFAULT_ERROR_FALLBACK =
   "We couldn't update the default address. Please try again.";
+
+export const ADDRESSES_MAP_LINK_LABEL = "Open in Google Maps";

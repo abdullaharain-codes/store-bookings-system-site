@@ -5,7 +5,9 @@ use App\Http\Controllers\Api\V1\Admin\AssetController as AdminAssetController;
 use App\Http\Controllers\Api\V1\Admin\BannerController as AdminBannerController;
 use App\Http\Controllers\Api\V1\Admin\BookingController as AdminBookingController;
 use App\Http\Controllers\Api\V1\Admin\BrandController as AdminBrandController;
+use App\Http\Controllers\Api\V1\Admin\BusinessHourController as AdminBusinessHourController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Api\V1\Admin\HolidayController as AdminHolidayController;
 use App\Http\Controllers\Api\V1\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController as AdminProductController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
@@ -25,6 +27,7 @@ use App\Http\Controllers\Api\V1\ProductController as PublicProductController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\ReviewController as PublicReviewController;
 use App\Http\Controllers\Api\V1\ReviewShowcaseController as PublicReviewShowcaseController;
+use App\Http\Controllers\Api\V1\ServiceableAreasController;
 use App\Http\Controllers\Api\V1\ServiceController as PublicServiceController;
 use App\Http\Controllers\Api\V1\ShippingFeeController;
 use App\Http\Controllers\Api\V1\WishlistController;
@@ -94,7 +97,16 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:shipping-fee')
         ->name('shipping-fee.show');
 
-    // Auth (session-based Sanctum SPA auth — session handled once by
+    // Public serviceable areas read (BE8b): the storefront checks this to
+    // know which cities are served. Exactly two fields, no other business
+    // setting. Read live (no cache) so an admin change shows immediately.
+    // Empty list means no restriction. Throttled like shipping-fee.
+    Route::get('/serviceable-areas', [ServiceableAreasController::class, 'show'])
+        ->middleware('throttle:serviceable-areas')
+        ->name('serviceable-areas.show');
+    Route::match(['post', 'put', 'patch', 'delete'], '/serviceable-areas', fn () => abort(405));
+
+    // Auth (session-based Sanctum SPA auth - session handled once by
     // statefulApi()'s EnsureFrontendRequestsAreStateful on the api group)
     // Named limiters per rules.md §9 / hardening item #8: login keyed
     // email+IP (compound), register keyed IP.
@@ -147,6 +159,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/bookings', [BookingController::class, 'index']);
         Route::get('/bookings/{booking}', [BookingController::class, 'show']);
         Route::post('/bookings/{booking}/cancel', [BookingController::class, 'cancel']);
+        Route::post('/bookings/{booking}/reschedule', [BookingController::class, 'reschedule']);
 
         // ── Profile (PRD §5.2 customer self-service) ──────────────────────
         // Protected, no admin gate, no {id} in the URL — the authenticated
@@ -224,6 +237,7 @@ Route::prefix('v1')->group(function () {
             Route::post('/bookings/{booking}/assign-technician', [AdminBookingController::class, 'assignTechnician']);
             Route::patch('/bookings/{booking}/status', [AdminBookingController::class, 'updateStatus']);
             Route::post('/bookings/{booking}/final-price', [AdminBookingController::class, 'enterFinalPrice']);
+            Route::post('/bookings/{booking}/reschedule', [AdminBookingController::class, 'reschedule']);
 
             // ── Homepage Banners (PRD §8) ────────────────────────────────
             // Admin CRUD + publish/unpublish + reorder of the hero carousel.
@@ -256,7 +270,14 @@ Route::prefix('v1')->group(function () {
             Route::post('/reviews/{review}/publish', [AdminReviewController::class, 'publish']);
             Route::post('/reviews/{review}/unpublish', [AdminReviewController::class, 'unpublish']);
 
-            // ── Business Settings (architecture.md §4.1) ──────────────────
+            // Business Hours / Holidays (PRD 9, scheduling config)
+            // Admin-managed weekly schedule and blocked dates used by slot generation.
+            Route::apiResource('business-hours', AdminBusinessHourController::class)
+                ->except(['create', 'edit']);
+            Route::apiResource('holidays', AdminHolidayController::class)
+                ->except(['create', 'edit']);
+
+            // Business Settings (architecture.md 4.1)
             // Generic key/value/type table read via BusinessSetting::getValue().
             // The {setting} closure binding resolves the unique key string to
             // the row; an unknown key fails binding and the global handler

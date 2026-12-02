@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useAuthStore } from "@ecommerce/api-client";
-import { Button, Input } from "@ecommerce/ui";
+import { useAuthStore, type Gender } from "@ecommerce/api-client";
+import { Button, Input, Select } from "@ecommerce/ui";
 import { Link } from "react-router";
 import { usePostAuthNavigation } from "../hooks/usePostAuthNavigation";
 
@@ -14,6 +14,11 @@ export function meta() {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Matches server RegisterRequest: password => ['required','string','min:8','confirmed'].
 const MIN_PASSWORD_LENGTH = 8;
+const GENDER_OPTIONS: { value: Gender; label: string }[] = [
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+  { value: "other", label: "Other" },
+];
 
 export default function Register() {
   const register = useAuthStore((state) => state.register);
@@ -30,11 +35,13 @@ export default function Register() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [gender, setGender] = useState<Gender | "">("");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const nameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
+  const genderRef = useRef<HTMLSelectElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLParagraphElement>(null);
   const submitting = useRef(false);
@@ -89,6 +96,9 @@ export default function Register() {
     } else if (!EMAIL_PATTERN.test(email)) {
       errors.email = "Please enter a valid email address.";
     }
+    if (!gender) {
+      errors.gender = "Please select your gender.";
+    }
     if (!password) {
       errors.password = "Please enter a password.";
     } else if (password.length < MIN_PASSWORD_LENGTH) {
@@ -102,6 +112,7 @@ export default function Register() {
     setFieldErrors(errors);
     if (errors.name) nameRef.current?.focus();
     else if (errors.email) emailRef.current?.focus();
+    else if (errors.gender) genderRef.current?.focus();
     else if (errors.password) passwordRef.current?.focus();
     return Object.keys(errors).length === 0;
   };
@@ -114,7 +125,7 @@ export default function Register() {
     useAuthStore.setState({ error: null, fieldErrors: null });
     submitting.current = true;
     try {
-      await register(name, email, password, passwordConfirmation);
+      await register(name, email, password, passwordConfirmation, gender as Gender);
       postAuthNavigationRan.current = true;
       await runPostAuthNavigation();
     } catch {
@@ -167,6 +178,19 @@ export default function Register() {
           onChange={(event) => {
             setEmail(event.target.value);
             clearError("email");
+          }}
+        />
+        <Select
+          ref={genderRef}
+          label="Gender"
+          name="gender"
+          value={gender}
+          placeholder="Select gender"
+          options={GENDER_OPTIONS}
+          error={errorFor("gender")}
+          onChange={(event) => {
+            setGender(event.target.value as Gender | "");
+            clearError("gender");
           }}
         />
         <Input

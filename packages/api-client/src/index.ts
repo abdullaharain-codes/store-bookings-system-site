@@ -115,10 +115,37 @@ export {
   type ChangePasswordData,
   type ChangePasswordResponse,
 } from "./profile";
-export { useAuthStore, type User, type AuthState } from "./stores/auth-store";
+export {
+  getServiceAvailability,
+  createBooking,
+  getBookings,
+  getBooking,
+  cancelBooking,
+  rescheduleBooking,
+  getServiceableAreas,
+  ISSUE_TYPES,
+  DEVICE_TYPES,
+  type IssueType,
+  type DeviceType,
+  type BookingStatus,
+  type BookingCancellationReason,
+  type BookingServiceSummary,
+  type Booking,
+  type AvailabilitySlot,
+  type ServiceAvailabilityService,
+  type ServiceAvailabilityResponse,
+  type CreateBookingData,
+  type RescheduleBookingData,
+  type ServiceableAreasResponse,
+  type BookingResponse,
+  type BookingsPaginator,
+  type BookingsResponse,
+} from "./bookings";
+export { useAuthStore, type User, type AuthState, type Gender } from "./stores/auth-store";
 export { usePendingActionStore } from "./stores/pending-action-store";
 export {
   useRedirectAndResume,
   type ResumeFailureReason,
 } from "./hooks/use-redirect-and-resume";
 export { isSafeInternalPath, isSafeApiUrl } from "./utils/safe-path";
+export { isAllowedMapLink } from "./utils/map-link";

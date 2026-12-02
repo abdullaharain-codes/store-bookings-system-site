@@ -43,6 +43,15 @@ export const CHECKOUT_ADDRESS_LOADING_LABEL = "Loading addresses";
 export const CHECKOUT_ADDRESS_LOAD_ERROR =
   "We couldn't load your addresses.";
 export const CHECKOUT_ADDRESS_LOAD_RETRY = "Try again";
+export const CHECKOUT_ADDRESS_MAP_LINK_MISSING =
+  "This address needs a Google Maps link.";
+export const CHECKOUT_ADDRESS_ADD_LINK_LABEL = "Add link";
+
+/** Prerequisite notice: fixed in the profile, not inline at checkout. */
+export const CHECKOUT_GENDER_PREREQUISITE_MESSAGE =
+  "Please set your gender in your profile before placing an order.";
+export const CHECKOUT_GENDER_PROFILE_LINK_LABEL = "Go to profile";
+export const CHECKOUT_GENDER_PROFILE_HREF = "/account/profile";
 
 /**
  * Shown for a cart line whose nested product the server did not eager-load.
@@ -60,6 +69,7 @@ export const CHECKOUT_FIELD_LABELS = {
   city: "City",
   postal_code: "Postal code (optional)",
   label: "Label (optional)",
+  map_link: "Google Maps link",
 } as const;
 
 /** Client-side required-field messages (mirror StoreAddressRequest rules). */
@@ -68,6 +78,7 @@ export const CHECKOUT_FIELD_REQUIRED = {
   phone: "Enter a phone number.",
   address_line_1: "Enter the first line of the address.",
   city: "Enter a city.",
+  map_link: "Enter a Google Maps link.",
 } as const;
 
 /** Server-side max lengths (mirror StoreAddressRequest::rules exactly). */
@@ -79,7 +90,13 @@ export const CHECKOUT_FIELD_MAX = {
   city: 100,
   postal_code: 20,
   label: 50,
+  map_link: 500,
 } as const;
+
+export const CHECKOUT_MAP_LINK_HINT =
+  "Example: https://www.google.com/maps/place/Lahore";
+export const CHECKOUT_MAP_LINK_INVALID =
+  "Enter a valid Google Maps link (https).";
 
 /** Hard cap on a field's string length, from the server's own rule. */
 export function checkoutLengthError(

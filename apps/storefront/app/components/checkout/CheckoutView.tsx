@@ -7,9 +7,11 @@ import {
   getCart,
   getShippingFee,
   placeOrder,
+  updateAddress,
   useAuthStore,
   type Address,
   type CreateAddressData,
+  type UpdateAddressData,
 } from "@ecommerce/api-client";
 import {
   Button,
@@ -28,8 +30,10 @@ import { PageContainer } from "../common/PageContainer";
 import { PageHeading } from "../common/PageHeading";
 import {
   CHECKOUT_ADD_ADDRESS_LABEL,
+  CHECKOUT_ADDRESS_ADD_LINK_LABEL,
   CHECKOUT_ADDRESS_ERROR_FALLBACK,
   CHECKOUT_ADDRESS_LEGEND,
+  CHECKOUT_ADDRESS_MAP_LINK_MISSING,
   CHECKOUT_ADDRESS_LOADING_LABEL,
   CHECKOUT_ADDRESS_LOAD_ERROR,
   CHECKOUT_ADDRESS_LOAD_RETRY,
@@ -40,6 +44,9 @@ import {
   CHECKOUT_EMPTY_TITLE,
   CHECKOUT_ERROR_MESSAGE,
   CHECKOUT_ERROR_TITLE,
+  CHECKOUT_GENDER_PREREQUISITE_MESSAGE,
+  CHECKOUT_GENDER_PROFILE_HREF,
+  CHECKOUT_GENDER_PROFILE_LINK_LABEL,
   CHECKOUT_HOLD_EXPIRED_BODY,
   CHECKOUT_HOLD_EXPIRED_LINK,
   CHECKOUT_HOLD_EXPIRED_TITLE,
@@ -83,9 +90,11 @@ export function CheckoutView() {
   const announce = useAnnounce();
   const isSessionChecked = useAuthStore((state) => state.isSessionChecked);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const authUser = useAuthStore((state) => state.user);
 
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
   const [showAddressForm, setShowAddressForm] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<number | null>(null);
   const [formValues, setFormValues] = useState<AddressFormValues | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [placeError, setPlaceError] = useState<string | null>(null);
@@ -146,6 +155,32 @@ export function CheckoutView() {
     onSuccess: (data) => {
       setFieldErrors({});
       setShowAddressForm(false);
+      setEditingAddressId(null);
+      setFormValues(null);
+      setSelectedAddressId(data.address.id);
+      queryClient.invalidateQueries({ queryKey: queryKeys.addresses });
+    },
+    onError: (error) => {
+      const apiFieldErrors = getApiFieldErrors(error);
+      if (Object.keys(apiFieldErrors).length > 0) {
+        const flattened: Record<string, string> = {};
+        for (const [field, messages] of Object.entries(apiFieldErrors)) {
+          flattened[field] = messages[0];
+        }
+        setFieldErrors(flattened);
+        return;
+      }
+      announce(userMessageFor(error, CHECKOUT_ADDRESS_ERROR_FALLBACK));
+    },
+  });
+
+  const updateAddressMutation = useMutation({
+    mutationFn: ({ id, values }: { id: number; values: AddressFormValues }) =>
+      updateAddress(id, toUpdateAddressData(values)),
+    onSuccess: (data) => {
+      setFieldErrors({});
+      setShowAddressForm(false);
+      setEditingAddressId(null);
       setFormValues(null);
       setSelectedAddressId(data.address.id);
       queryClient.invalidateQueries({ queryKey: queryKeys.addresses });
@@ -191,8 +226,17 @@ export function CheckoutView() {
     },
   });
 
+  // Wait for the session user before showing a prerequisite card: a missing
+  // user object during auth hydration is not proof that gender is missing.
+  const genderMissing = authUser !== null && !authUser.gender;
+  const selectedAddress =
+    addresses.find((address) => address.id === effectiveSelectedId) ?? null;
+  const mapLinkMissing = selectedAddress !== null && !selectedAddress.map_link;
+
   const placeBlocked =
     effectiveSelectedId === null ||
+    genderMissing ||
+    mapLinkMissing ||
     placeOrderMutation.isPending ||
     emptyCart ||
     expiredItems.length > 0;
@@ -235,11 +279,19 @@ export function CheckoutView() {
                 formOpen={addressFormOpen}
                 onOpenForm={() => {
                   setShowAddressForm(true);
+                  setEditingAddressId(null);
                   setFormValues(null);
+                  setFieldErrors({});
+                }}
+                onEditAddress={(address) => {
+                  setShowAddressForm(true);
+                  setEditingAddressId(address.id);
+                  setFormValues(toAddressFormValues(address));
                   setFieldErrors({});
                 }}
                 onCancelForm={() => {
                   setShowAddressForm(false);
+                  setEditingAddressId(null);
                   setFormValues(null);
                   setFieldErrors({});
                 }}
@@ -247,8 +299,16 @@ export function CheckoutView() {
                 onChangeValues={setFormValues}
                 fieldErrors={fieldErrors}
                 onClientErrors={setFieldErrors}
-                onSubmit={(values) => createAddressMutation.mutate(values)}
-                submitting={createAddressMutation.isPending}
+                onSubmit={(values) => {
+                  if (editingAddressId !== null) {
+                    updateAddressMutation.mutate({ id: editingAddressId, values });
+                  } else {
+                    createAddressMutation.mutate(values);
+                  }
+                }}
+                submitting={
+                  createAddressMutation.isPending || updateAddressMutation.isPending
+                }
               />
 
               <section
@@ -377,13 +437,28 @@ export function CheckoutView() {
                 </p>
               )}
 
+              {genderMissing && (
+                <div
+                  role="status"
+                  className="flex flex-col gap-[var(--space-2)] rounded-[var(--radius-sm)] border border-[var(--color-border-default)] p-[var(--space-3)] text-sm text-[var(--color-text-primary)]"
+                >
+                  <p>{CHECKOUT_GENDER_PREREQUISITE_MESSAGE}</p>
+                  <Link
+                    to={CHECKOUT_GENDER_PROFILE_HREF}
+                    className="self-start text-[var(--color-brand-accent)] underline"
+                  >
+                    {CHECKOUT_GENDER_PROFILE_LINK_LABEL}
+                  </Link>
+                </div>
+              )}
+
               <Button
                 type="button"
                 variant="primary"
                 disabled={placeBlocked}
                 onClick={() => {
                   if (placingRef.current) return;
-                  if (effectiveSelectedId === null) return;
+                  if (effectiveSelectedId === null || genderMissing || mapLinkMissing) return;
                   placingRef.current = true;
                   placeOrderMutation.mutate(effectiveSelectedId);
                 }}
@@ -405,11 +480,40 @@ function toCreateAddressData(values: AddressFormValues): CreateAddressData {
     phone: values.phone.trim(),
     address_line_1: values.address_line_1.trim(),
     city: values.city.trim(),
+    map_link: values.map_link.trim(),
   };
   if (values.address_line_2.trim()) data.address_line_2 = values.address_line_2.trim();
   if (values.postal_code.trim()) data.postal_code = values.postal_code.trim();
   if (values.label.trim()) data.label = values.label.trim();
   return data;
+}
+
+/** Maps an existing saved address into the shared edit form's values. */
+function toAddressFormValues(address: Address): AddressFormValues {
+  return {
+    recipient_name: address.recipient_name,
+    phone: address.phone,
+    address_line_1: address.address_line_1,
+    address_line_2: address.address_line_2 ?? "",
+    city: address.city,
+    postal_code: address.postal_code ?? "",
+    label: address.label ?? "",
+    map_link: address.map_link ?? "",
+  };
+}
+
+/** Mirrors AddressesView's update payload: never sends is_default. */
+function toUpdateAddressData(values: AddressFormValues): UpdateAddressData {
+  return {
+    recipient_name: values.recipient_name.trim(),
+    phone: values.phone.trim(),
+    address_line_1: values.address_line_1.trim(),
+    address_line_2: values.address_line_2.trim(),
+    city: values.city.trim(),
+    postal_code: values.postal_code.trim(),
+    label: values.label.trim(),
+    map_link: values.map_link.trim(),
+  };
 }
 
 interface AddressSectionProps {
@@ -419,6 +523,7 @@ interface AddressSectionProps {
   onRetry: () => void;
   selectedId: number | null;
   onSelect: (id: number) => void;
+  onEditAddress: (address: Address) => void;
   formOpen: boolean;
   onOpenForm: () => void;
   onCancelForm: () => void;
@@ -437,6 +542,7 @@ function AddressSection({
   onRetry,
   selectedId,
   onSelect,
+  onEditAddress,
   formOpen,
   onOpenForm,
   onCancelForm,
@@ -473,33 +579,50 @@ function AddressSection({
           </div>
         ) : (
           addresses.map((address) => (
-            <label
+            <div
               key={address.id}
-              className="flex cursor-pointer items-start gap-[var(--space-3)] rounded-[var(--radius-sm)] border border-[var(--color-border-default)] p-[var(--space-3)]"
+              className="flex flex-col gap-[var(--space-2)] rounded-[var(--radius-sm)] border border-[var(--color-border-default)] p-[var(--space-3)]"
             >
-              <input
-                type="radio"
-                name="delivery-address"
-                value={address.id}
-                checked={selectedId === address.id}
-                onChange={() => onSelect(address.id)}
-                className="mt-1"
-              />
-              <span className="flex flex-col text-sm">
-                <span className="font-medium text-[var(--color-text-primary)]">
-                  {address.recipient_name}
+              <label className="flex cursor-pointer items-start gap-[var(--space-3)]">
+                <input
+                  type="radio"
+                  name="delivery-address"
+                  value={address.id}
+                  checked={selectedId === address.id}
+                  onChange={() => onSelect(address.id)}
+                  className="mt-1"
+                />
+                <span className="flex flex-col text-sm">
+                  <span className="font-medium text-[var(--color-text-primary)]">
+                    {address.recipient_name}
+                  </span>
+                  <span className="text-[var(--color-text-secondary)]">
+                    {address.address_line_1}
+                    {address.address_line_2 ? `, ${address.address_line_2}` : ""}
+                    {`, ${address.city}`}
+                    {address.postal_code ? ` ${address.postal_code}` : ""}
+                  </span>
+                  <span className="text-xs text-[var(--color-text-secondary)]">
+                    {address.phone}
+                  </span>
                 </span>
-                <span className="text-[var(--color-text-secondary)]">
-                  {address.address_line_1}
-                  {address.address_line_2 ? `, ${address.address_line_2}` : ""}
-                  {`, ${address.city}`}
-                  {address.postal_code ? ` ${address.postal_code}` : ""}
-                </span>
-                <span className="text-xs text-[var(--color-text-secondary)]">
-                  {address.phone}
-                </span>
-              </span>
-            </label>
+              </label>
+              {!address.map_link && (
+                <div className="flex flex-wrap items-center gap-[var(--space-2)] ps-[var(--space-6)]">
+                  <span className="text-xs text-[var(--color-status-warning)]">
+                    {CHECKOUT_ADDRESS_MAP_LINK_MISSING}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onEditAddress(address)}
+                  >
+                    {CHECKOUT_ADDRESS_ADD_LINK_LABEL}
+                  </Button>
+                </div>
+              )}
+            </div>
           ))
         )}
       </fieldset>

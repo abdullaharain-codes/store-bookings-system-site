@@ -21,6 +21,8 @@ const order: Order = {
   address_line_2: null,
   city: "Lahore",
   postal_code: "54000",
+  map_link: "https://www.google.com/maps/place/Lahore",
+  customer_gender: "male",
   subtotal: "120000.00",
   shipping_fee: "200.00",
   total: "120200.00",

@@ -143,6 +143,28 @@ describe("storefront route config", () => {
     expect(isInSiteShell("/account/orders/:id")).toBe(true);
   });
 
+  it("guards the booking detail child, keeps it in the account tree, and excludes it from prerender", async () => {
+    const bookingDetail = entryFor("/account/bookings/:id");
+
+    expect(bookingDetail.file).toBe("routes/account.bookings.$id.tsx");
+    expect(isGuarded("/account/bookings/:id")).toBe(true);
+    expect(isInSiteShell("/account/bookings/:id")).toBe(true);
+
+    const prerender = await reactRouterConfig.prerender();
+    expect(prerender).not.toContain("/account/bookings/:id");
+  });
+
+  it("keeps the public booking wizard out of the guard and prerender set", async () => {
+    expect(entryFor("/booking").file).toBe("routes/booking.tsx");
+    expect(
+      entryFor("/booking").children?.[0]?.file,
+    ).toBe("routes/booking._index.tsx");
+    expect(isGuarded("/booking")).toBe(false);
+
+    const prerender = await reactRouterConfig.prerender();
+    expect(prerender).not.toContain("/booking");
+  });
+
   it("guards the saved addresses child, keeps it in the account tree, and excludes it from prerender", async () => {
     const addressesRoute = entryFor("/account/addresses");
 

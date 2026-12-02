@@ -20,12 +20,26 @@ class ServiceBooking extends Model
         'service_id',
         'technician_id',
         'address_id',
+        'recipient_name',
+        'phone',
+        'address_line_1',
+        'address_line_2',
+        'city',
+        'postal_code',
+        'map_link',
+        'customer_gender',
         'scheduled_slot_start',
         'scheduled_slot_end',
         'status',
         'problem_description',
+        'issue_type',
+        'device_type',
+        'brand',
+        'model',
         'final_price',
         'cancelled_at',
+        'cancellation_reason',
+        'cancellation_note',
         'rescheduled_from_id',
     ];
 
@@ -105,5 +119,13 @@ class ServiceBooking extends Model
         return $query
             ->where('scheduled_slot_start', '<', $endsAt)
             ->where('scheduled_slot_end', '>', $startsAt);
+    }
+
+    /**
+     * Active bookings that block a business day from being marked as holiday.
+     */
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereIn('status', ['pending', 'confirmed', 'technician_on_the_way']);
     }
 }

@@ -9,6 +9,7 @@
  */
 import apiClient from "./api-client";
 import type { Paginator } from "./catalog";
+import type { Gender } from "./stores/auth-store";
 
 // ─── Entity types ───────────────────────────────────────────────────────────
 
@@ -36,6 +37,8 @@ export interface Order {
   address_line_2: string | null;
   city: string;
   postal_code: string | null;
+  map_link?: string | null;
+  customer_gender?: Gender | null;
   subtotal: string;
   shipping_fee: string;
   total: string;

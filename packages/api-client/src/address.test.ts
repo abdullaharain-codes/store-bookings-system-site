@@ -39,6 +39,7 @@ const address: Address = {
   address_line_2: null,
   city: "Lahore",
   postal_code: "54000",
+  map_link: "https://www.google.com/maps/place/Lahore",
   is_default: true,
 };
 
@@ -47,6 +48,7 @@ const payload: CreateAddressData = {
   phone: "+923001234567",
   address_line_1: "12 Street 1",
   city: "Lahore",
+  map_link: "https://www.google.com/maps/place/Lahore",
 };
 
 describe("address", () => {
@@ -113,6 +115,7 @@ describe("address", () => {
       address_line_2: "Flat 3",
       city: "Lahore",
       postal_code: "54000",
+      map_link: "https://www.google.com/maps/place/Lahore",
       label: "Office",
       is_default: true,
     });

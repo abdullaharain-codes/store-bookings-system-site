@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import { isAllowedMapLink } from "@ecommerce/api-client";
 import type { Address } from "@ecommerce/api-client";
 import { API_URL, callCounts, session, testUser } from "./handlers";
 
@@ -41,6 +42,7 @@ export const testAddresses: Address[] = [
     address_line_2: "Gulberg III",
     city: "Lahore",
     postal_code: "54000",
+    map_link: "https://www.google.com/maps/place/Lahore",
     is_default: true,
     created_at: "2026-08-25T10:00:00.000000Z",
     updated_at: "2026-08-25T10:00:00.000000Z",
@@ -55,6 +57,7 @@ export const testAddresses: Address[] = [
     address_line_2: null,
     city: "Karachi",
     postal_code: null,
+    map_link: "https://www.google.com/maps/place/Karachi",
     is_default: false,
     created_at: "2026-08-25T10:00:00.000000Z",
     updated_at: "2026-08-25T10:00:00.000000Z",
@@ -126,6 +129,13 @@ function validateStoreAddressBody(body: AddressBody): Record<string, string[]> {
   optional("postal_code", "postal code", 20);
   optional("label", "label", 50);
 
+  const mapLink = body.map_link;
+  if (typeof mapLink !== "string" || mapLink.trim() === "") {
+    errors.map_link = ["The map link field is required."];
+  } else if (mapLink.length > 500 || !isAllowedMapLink(mapLink)) {
+    errors.map_link = ["The map link must be a supported Google Maps URL."];
+  }
+
   return errors;
 }
 
@@ -161,6 +171,15 @@ function validateUpdateAddressBody(body: AddressBody): Record<string, string[]> 
   optional("postal_code", "postal code", 20);
   optional("label", "label", 50);
 
+  if ("map_link" in body) {
+    const mapLink = body.map_link;
+    if (typeof mapLink !== "string" || mapLink.trim() === "") {
+      errors.map_link = ["The map link field is required."];
+    } else if (mapLink.length > 500 || !isAllowedMapLink(mapLink)) {
+      errors.map_link = ["The map link must be a supported Google Maps URL."];
+    }
+  }
+
   return errors;
 }
 
@@ -194,6 +213,7 @@ export const addressHandlers = [
       address_line_2: normalizeNullableString(body.address_line_2),
       city: String(body.city),
       postal_code: normalizeNullableString(body.postal_code),
+      map_link: String(body.map_link),
       is_default: false,
       created_at: "2026-08-25T10:00:00.000000Z",
       updated_at: "2026-08-25T10:00:00.000000Z",
@@ -223,6 +243,7 @@ export const addressHandlers = [
       ...(typeof body.city === "string" ? { city: body.city } : {}),
       ...("postal_code" in body ? { postal_code: normalizeNullableString(body.postal_code) } : {}),
       ...("label" in body ? { label: normalizeNullableString(body.label) } : {}),
+      ...(typeof body.map_link === "string" ? { map_link: body.map_link } : {}),
       updated_at: "2026-08-25T10:00:00.000000Z",
     };
     addressesSource = addressesSource.map((address, idx) => (idx === index ? updated : address));

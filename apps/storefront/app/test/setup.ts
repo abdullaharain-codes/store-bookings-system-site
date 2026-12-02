@@ -27,6 +27,8 @@ import {
   resetCancelOrderDelay,
   resetLastPlaceOrderBody,
   resetPlaceOrderDelay,
+  resetPlaceOrderUserGender,
+  resetServerAddressMapLinkMissing,
   setAddressesSource,
   setCancelOrderError,
   setOrdersSource,
@@ -35,6 +37,8 @@ import {
 } from "./handlers-checkout";
 import { setWishlistError, setWishlistSource } from "./handlers-wishlist";
 import { resetProfileUpdateTracking, setAddressesSourceAccount, setPasswordChangeError, setProfileDelay, setProfileSource } from "./handlers-account";
+import { resetBookingsSource, setBookingCancelCutoffError, setBookingConflictError } from "./handlers-bookings";
+import { clearBookingWizardDraft } from "../components/booking/booking-wizard-store";
 import { recordedRequests } from "./server";
 
 configure({ asyncUtilTimeout: 3000 });
@@ -73,6 +77,8 @@ afterEach(() => {
   setPlaceOrderError(null);
   resetLastPlaceOrderBody();
   resetPlaceOrderDelay();
+  resetPlaceOrderUserGender();
+  resetServerAddressMapLinkMissing();
   setCancelOrderError(null);
   resetCancelOrderDelay();
   // The wishlist is per-test: a toggle mutates the pool, so the next test must
@@ -86,6 +92,10 @@ afterEach(() => {
   setProfileDelay(0);
   resetProfileUpdateTracking();
   setAddressesSourceAccount(testAddresses);
+  resetBookingsSource();
+  setBookingConflictError(false);
+  setBookingCancelCutoffError(false);
+  clearBookingWizardDraft();
 });
 
 afterAll(() => {

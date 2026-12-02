@@ -22,6 +22,7 @@ function resetAuthStore() {
 async function fillForm(fields: {
   name?: string;
   email?: string;
+  gender?: string;
   password?: string;
   confirmation?: string;
 }) {
@@ -31,6 +32,9 @@ async function fillForm(fields: {
   }
   if (fields.email !== undefined) {
     await user.type(screen.getByLabelText("Email"), fields.email);
+  }
+  if (fields.gender !== undefined) {
+    await user.selectOptions(screen.getByLabelText("Gender"), fields.gender);
   }
   if (fields.password !== undefined) {
     await user.type(screen.getByLabelText("Password"), fields.password);
@@ -66,12 +70,13 @@ describe("Register page", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders one h1 and four labeled fields", () => {
+  it("renders one h1 and five labeled fields", () => {
     renderWithProviders(<Register />, { entry: "/register" });
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByLabelText("Name")).toHaveAttribute("autocomplete", "name");
     expect(screen.getByLabelText("Email")).toHaveAttribute("autocomplete", "email");
+    expect(screen.getByLabelText("Gender")).toBeInTheDocument();
     expect(screen.getByLabelText("Password")).toHaveAttribute(
       "autocomplete",
       "new-password"
@@ -85,6 +90,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "ada@example.test",
+      gender: "female",
       password: "short",
       confirmation: "short",
     });
@@ -103,6 +109,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "fresh@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "different123",
     });
@@ -137,6 +144,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "taken@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });
@@ -171,6 +179,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "taken@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });
@@ -184,12 +193,67 @@ describe("Register page", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("rejects missing gender before calling the API", async () => {
+    renderWithProviders(<Register />, { entry: "/register" });
+
+    await fillForm({
+      name: "Ada",
+      email: "ada@example.test",
+      password: "secret123",
+      confirmation: "secret123",
+    });
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: "Create account" })
+    );
+
+    const gender = screen.getByLabelText("Gender");
+    const message = await screen.findByText("Please select your gender.");
+    expect(message).toHaveAttribute("id", `${gender.id}-error`);
+    expect(gender).toHaveAttribute("aria-invalid", "true");
+    expect(callCounts.register).toBe(0);
+  });
+
+  it("maps server 422 gender error next to the field and clears on edit", async () => {
+    server.use(
+      http.post(REGISTER_URL, () =>
+        HttpResponse.json(
+          {
+            message: "The given data was invalid.",
+            errors: { gender: ["The selected gender is invalid."] },
+          },
+          { status: 422 }
+        )
+      )
+    );
+    renderWithProviders(<Register />, { entry: "/register" });
+
+    const user = await fillForm({
+      name: "Ada",
+      email: "ada@example.test",
+      gender: "female",
+      password: "secret123",
+      confirmation: "secret123",
+    });
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    const gender = screen.getByLabelText("Gender");
+    const fieldError = await screen.findByText("The selected gender is invalid.");
+    expect(fieldError).toHaveAttribute("id", `${gender.id}-error`);
+    expect(gender).toHaveAttribute("aria-invalid", "true");
+
+    await user.selectOptions(gender, "male");
+    expect(
+      screen.queryByText("The selected gender is invalid.")
+    ).not.toBeInTheDocument();
+  });
+
   it("navigates home on success with no from", async () => {
     const { probe } = renderWithProviders(<Register />, { entry: "/register" });
 
     await fillForm({
       name: "Ada",
       email: "ada@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });
@@ -210,6 +274,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "ada@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });
@@ -235,6 +300,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "ada@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });
@@ -264,6 +330,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "ada@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });
@@ -300,6 +367,7 @@ describe("Register page", () => {
     await fillForm({
       name: "Ada",
       email: "ada@example.test",
+      gender: "female",
       password: "secret123",
       confirmation: "secret123",
     });

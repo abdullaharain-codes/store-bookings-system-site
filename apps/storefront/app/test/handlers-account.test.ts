@@ -16,6 +16,12 @@ describe("account handlers agreement", () => {
     expect(res.user.name).toBe("Ada");
   });
 
+  it("updateProfile accepts gender enum", async () => {
+    session.start();
+    const res = await updateProfile({ gender: "female" });
+    expect(res.user.gender).toBe("female");
+  });
+
   it("changePassword matches handler", async () => {
     session.start();
     const res = await changePassword({

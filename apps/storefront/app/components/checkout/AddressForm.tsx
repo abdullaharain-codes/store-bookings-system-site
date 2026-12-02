@@ -3,6 +3,7 @@ import { Button, Input } from "@ecommerce/ui";
 import {
   CHECKOUT_CANCEL_ADDRESS_LABEL,
   CHECKOUT_FIELD_LABELS,
+  CHECKOUT_MAP_LINK_HINT,
   CHECKOUT_SAVE_ADDRESS_LABEL,
 } from "./checkout-copy";
 import {
@@ -99,6 +100,17 @@ export function AddressForm({
           error={fieldErrors.label}
           onChange={(event) => update("label", event.target.value)}
         />
+        <div className="sm:col-span-2">
+          <Input
+            label={CHECKOUT_FIELD_LABELS.map_link}
+            value={current.map_link}
+            error={fieldErrors.map_link}
+            onChange={(event) => update("map_link", event.target.value)}
+          />
+          <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+            {CHECKOUT_MAP_LINK_HINT}
+          </p>
+        </div>
       </div>
 
       <div className="flex gap-[var(--space-2)]">

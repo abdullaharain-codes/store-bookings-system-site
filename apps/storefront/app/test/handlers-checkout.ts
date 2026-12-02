@@ -1,5 +1,7 @@
 import { http, HttpResponse, delay } from "msw";
 import type {
+  Address,
+  Gender,
   Order,
   OrderItem,
   OrdersResponse,
@@ -80,6 +82,35 @@ export function setPlaceOrderDelay(ms: number): void {
 
 export function resetPlaceOrderDelay(): void {
   placeOrderDelayMs = 0;
+}
+
+/** The user gender the order handler snapshots and validates. */
+let placeOrderUserGender: Gender | null = testUser.gender ?? null;
+
+export function setPlaceOrderUserGender(gender: Gender | null): void {
+  placeOrderUserGender = gender;
+}
+
+export function resetPlaceOrderUserGender(): void {
+  placeOrderUserGender = testUser.gender ?? null;
+}
+
+/** Simulates a stale address whose map_link vanished after checkout loaded. */
+let serverAddressMapLinkMissing = false;
+
+export function setServerAddressMapLinkMissing(missing: boolean): void {
+  serverAddressMapLinkMissing = missing;
+}
+
+export function resetServerAddressMapLinkMissing(): void {
+  serverAddressMapLinkMissing = false;
+}
+
+/** Starts checkout with the default address deliberately lacking a map link. */
+export function setCheckoutAddressesWithoutMapLink(): void {
+  const addresses: Address[] = testAddresses.map((address) => ({ ...address }));
+  if (addresses[0]) addresses[0].map_link = null;
+  setAddressesSource(addresses);
 }
 
 /**
@@ -272,6 +303,19 @@ export const checkoutHandlers = [
     const address = getAddressesSource().find((candidate) => candidate.id === body.address_id);
     if (!address) return HttpResponse.json({ message: "Not Found" }, { status: 404 });
 
+    if (placeOrderUserGender === null) {
+      return HttpResponse.json(
+        { message: "Please set your gender in your profile before placing an order." },
+        { status: 422 },
+      );
+    }
+    if (!address.map_link || serverAddressMapLinkMissing) {
+      return HttpResponse.json(
+        { message: "Please add a Google Maps link to this address before placing an order." },
+        { status: 422 },
+      );
+    }
+
     const cartItems = getCartItemsSource();
     if (cartItems.length === 0) {
       return HttpResponse.json(
@@ -306,6 +350,8 @@ export const checkoutHandlers = [
       address_line_2: address.address_line_2,
       city: address.city,
       postal_code: address.postal_code,
+      map_link: address.map_link,
+      customer_gender: placeOrderUserGender,
       subtotal,
       shipping_fee: shippingFee,
       total,

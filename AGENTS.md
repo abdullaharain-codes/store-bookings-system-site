@@ -25,13 +25,14 @@ Rewritten 2026-11-20 (merged from CLAUDE.md, which is now only a pointer). If so
 - Never claim green without the pasted summary line (Test Files, Tests, exit code). Never use --no-file-parallelism, retries, skipped tests or raised timeouts to get green. Report any failure with file + test + message.
 - Mutation proofs only where the prompt marks [MUTATE]: one-shot, revert by hand, paste the real failure message ("conceptually fails" is not proof).
 - Tests that assert an ABSENCE must first assert the thing was PRESENT (and wait for the populated state) so they cannot pass vacuously.
+- Small UX/usability decisions are made by the agent using standard practice and listed in the report; ask the owner only for product/business decisions.
 - Do not re-do verified work. Do not guess missing context: say UNKNOWN.
 - Frontend VERIFY = full suites (storefront, api-client, ui) once each, one at a time, + tsc -b + storefront build + prerender check (every storefront task) + admin build (when ui or api-client changed) + check-built-css 9/9 for both + lint <= 10 warnings with zero new warnings from new files. Use scripts/verify-frontend.ps1 (section 5).
 - Backend VERIFY = scoped new/changed tests + existing tests of touched code + Pint. Never run the full backend suite for a scoped task.
 
 ## 5. Commands (verified 2026-11-20)
 - Dev ports: storefront 5173, admin 5174, API http://localhost:8000/api/v1.
-- Test totals now: storefront 50 files / 479 tests, packages/api-client 17 / 246, packages/ui 30 / 243 (B4-3b-3b, 2026-11-20, all exit 0).
+- Test totals now: storefront 58 files / 613 tests, packages/api-client 19 / 287, packages/ui 30 / 243 (B5-2c verify, 2026-12-03, all exit 0).
 - apps/storefront/vitest.config.ts sets maxWorkers: 4 (owner decision, SUITE-1/2/3: without it the full suite failed 7 to 11 tests per run from CPU contention; with it 5 of 5 runs were clean at about 33-35 s). Do not remove or change it without an owner decision. Do not raise timeouts.
 - Run suites with npx vitest run from apps/storefront, packages/api-client and packages/ui.
 - Typecheck: delete apps/storefront/node_modules/.tmp/*.tsbuildinfo, then npm --workspace storefront-app exec -- tsc -b (exit 0).
@@ -84,13 +85,39 @@ Laravel modules live in server/app/Modules/*; controllers in app/Http/Controller
 - Order of work: finish Stage B (storefront), then Stage C (admin), then demo data. Every task has real-situation unit and integration tests.
 - Hosting is deferred to Phase 13; composer.lock needs PHP >= 8.4.1 while PRD/SRS say 8.3 and the owner targets 8.5.12 (resolve then; PRD is never edited).
 - Open: refund policy (PRD item 16, client), and whether /our-brands is needed.
+- Customer reschedule = real endpoint (BE7: atomic new-slot booking + cancel old + `rescheduled_from_id`, same 2h cutoff and overlap rules).
+- Serviceable areas = `BusinessSetting` JSON city list + address city validation on booking create (BE8).
+- Booking photo = V1 but after the wizard exists (BE9).
+- A holiday cannot be created on a date that still has active (pending/confirmed/technician_on_the_way) bookings; admin must reschedule them first (with a reason note), then the day can be blocked. Enforced in the backend (BE7), plus admin UI shows the list of bookings for that date (Stage C).
+- DECISION (BE8a): gender is stored on the user profile; orders/bookings keep immutable gender snapshots (BE8a-2).
+- DECISION (BE8a): address `map_link` is required and validated by an allow-list (google.com/www.google.com/maps.google.com maps paths, maps.app.goo.gl, goo.gl/maps), https only, no userinfo, max 500.
+- DECISION (BE8a): address is required for bookings and orders (enforcement in BE8a-2/BE8b as scoped).
+- DECISION (BE8a): technician selection/assignment is V2, not in BE8a.
+- DECISION (BE8a-2): booking `issue_type` allowed values are `hardware|software|network|other`; `device_type` allowed values are `laptop|desktop|printer|router|other`. Shared constants live in `App\Modules\Scheduling\Support\BookingIssueTypes` and `BookingDeviceTypes`.
+- DECISION (BE8b): serviceable areas are city-only (no area/postal checks). `serviceable_cities` BusinessSetting (json, default `["Karachi"]`) is admin-managed through the existing `PATCH /api/v1/admin/settings/serviceable_cities`; empty list `[]` means no restriction. Booking create rejects non-served address cities before the transaction/hold; orders are not restricted.
+- DECISION (BE7a): reschedule = new booking + old cancelled with reason `rescheduled`, no limit per booking.
+- DECISION (BE7a): notifications are website-only for now; phone/push permission request is a later frontend task (TRACKED).
+- DECISION (BE7b): reschedule carries the old booking status (pending stays pending, confirmed stays confirmed), including customer reschedule.
+- TRACKED (BE7b): customer reschedule keeps confirmed status without admin re-confirmation; a one-line change in BookingService can switch customer reschedules to pending if the owner wants re-confirmation.
 
 ## 12. Known debt and current queue
 - Phase 12 hardening: 13 of 21 items are open (see the checklist in phases.md); #14 (password sign-out) is resolved by PW-PROOF-3 (scripts/pw-proof.ps1, two cookie jars, mutations); item 21 tracks the residual no-stored-hash window.
 - OrderService float money (fix in Phase 12); Badge success contrast; hand-rolled button classes in CartView, SiteHeader and ListingFilters; hard-coded strings in config/site.ts; ShippingFeeService default 200; the admin app has no role guard (Stage C); the repo was moved out of OneDrive to C:\dev\E-commerce on 2026-11-20 (REPO-MOVE done).
 - /account/addresses is built (B4-3b-3, 2026-11-20): list/add/edit/delete/set-default behind require-auth; hub link and its two assertions in account._index.test.tsx remain.
 - profile.flow once failed with 'Ada UpdatedAda Updated' under load (0 of 15 reproduced; UNPROVEN, parked).
-- Queue (the owner sets the order per task): BK-0 + B5 booking, B6 / B6b / B7, Stage C admin, Phase 12, Phase 13.
+- Holiday request `validationData()` override reads raw JSON (TrimStrings bypass) and does not cover form-encoded bodies (TRACKED).
+- RESOLVED by BE8a-2 (2026-11-26): booking create now requires `address_id` and rejects missing/foreign address ownership as before; address_id FK is `nullOnDelete` and booking snapshots preserve address fields.
+- TRACKED (BE8a-2): legacy users with null `gender` and legacy addresses with null `map_link` must complete them in the UI before ordering/booking; API now returns 422 with clear messages.
+- TRACKED (BE8a-2): dev proof scripts post old booking/order payloads and must be updated in a follow-up task (do not fix here): `scripts/bookings-proof.ps1` (POST /bookings missing issue_type/device_type/brand/model/problem_description min 10; also assumes old fields), `scripts/addresses-proof.ps1` (POST/PUT addresses missing required map_link), `scripts/pw-proof.ps1` (places orders/bookings with old payloads), `scripts/dev-seed.ps1` (check for old booking/order payload assumptions before use).
+- TRACKED (BE8b): admin settings UI for `serviceable_cities` (Stage C). Dev proof scripts remain stale (see BE8a-2 TRACKED).
+- TRACKED (BE7a): notifications are website-only for now; phone/push permission request is a later frontend task.
+- TRACKED (BE7c): holiday-block race with concurrent booking create (not locked); admin UI must show the returned bookings list (Stage C).
+- TRACKED (FE-2): `packages/api-client/src/utils/map-link.test.ts` has a UTF-8 BOM; it was not touched here, so no cleanup was needed (clean up if that file is edited later).
+- TRACKED (FE-2): the register mutation proof is indirect (a flow test fails when gender is omitted); add a direct assertion on the register payload's `gender` when register is next touched.
+- TRACKED (FE-2): dev proof scripts remain stale for the new payload contracts: `scripts/addresses-proof.ps1`, `scripts/bookings-proof.ps1`, `scripts/pw-proof.ps1`, `scripts/dev-seed.ps1` (see BE8a-2 TRACKED).
+- TRACKED (B5-2d): reschedule UI remains; the full booking detail and customer cancel are done in B5-2c.
+- TRACKED (B5-2a): customer booking list ordering is `created_at DESC` only, with no `id` tie-break, so rows created in the same second can reorder between pages; Phase 12 should add `orderByDesc('id')` after `orderByDesc('created_at')` in `BookingService::listBookings`.
+- Queue (the owner sets the order per task): BK-1 done -> BE8a-1 done (gender + address map_link) -> BE8a-2 done (orders + bookings snapshot + complaint fields) -> BE8b done (serviceable cities) -> BE7a done (booking DTO + cancellation reason) -> BE7b done (booking reschedule) -> BE7c done -> FE-1 done -> FE-2 done -> B5-1 booking wizard done -> BE7d done -> BK-2 done -> B5-2a SlotPicker extraction done -> B5-2b customer bookings list done -> B5-2c booking detail + cancel done -> B5-2d reschedule -> BE9 photo -> B6 / B6b / B7 -> Stage C admin -> Phase 12 -> Phase 13.
 
 ## 13. Language and reports
 Write everything (code comments, notes, reports) in plain English. Never translate or reword command output; every count in a report must come from a command you ran. Final report order: A Result (3 lines), B What I did ("I did X because Y; proof: Z"), C Evidence (exact command + pasted output; PROVEN / UNPROVEN / UNKNOWN), D Files changed, E Not done / skipped / surprises, F Questions or risks for the owner, G State after (git count with group counts, "no commit made"). Findings first, concise; list deliberate omissions and surprises.

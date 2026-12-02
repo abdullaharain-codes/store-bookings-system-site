@@ -26,6 +26,7 @@ type ProfileRecord = User & {
 export interface ProfileUpdateBody {
   name?: string;
   email?: string;
+  gender?: string;
 }
 
 interface PasswordChangeBody {
@@ -90,13 +91,23 @@ export const accountHandlers = [
     if (!session.active) return unauthenticated();
     const body = (await request.json()) as ProfileUpdateBody;
     lastProfileUpdateBody = body;
-    // Real server ignores email; only name editable
+    // Real server ignores email; name and gender are editable.
     if (body.name === "" || (typeof body.name === "string" && body.name.length > 255)) {
       return validationFailed({ name: ["The name field is required."] });
+    }
+    if (body.gender !== undefined) {
+      const allowedGenders = ["male", "female", "other"];
+      if (!allowedGenders.includes(body.gender)) {
+        return validationFailed({ gender: ["The selected gender is invalid."] });
+      }
     }
     if (typeof body.name === "string") {
       profileUser = { ...profileUser, name: body.name };
       profileSource = { ...profileSource, name: body.name };
+    }
+    if (body.gender !== undefined) {
+      profileUser = { ...profileUser, gender: body.gender as User["gender"] };
+      profileSource = { ...profileSource, gender: body.gender as User["gender"] };
     }
     return HttpResponse.json({ user: profileUser });
   }),
@@ -108,9 +119,19 @@ export const accountHandlers = [
     if (body.name === "" || (typeof body.name === "string" && body.name.length > 255)) {
       return validationFailed({ name: ["The name field is required."] });
     }
+    if (body.gender !== undefined) {
+      const allowedGenders = ["male", "female", "other"];
+      if (!allowedGenders.includes(body.gender)) {
+        return validationFailed({ gender: ["The selected gender is invalid."] });
+      }
+    }
     if (typeof body.name === "string") {
       profileUser = { ...profileUser, name: body.name };
       profileSource = { ...profileSource, name: body.name };
+    }
+    if (body.gender !== undefined) {
+      profileUser = { ...profileUser, gender: body.gender as User["gender"] };
+      profileSource = { ...profileSource, gender: body.gender as User["gender"] };
     }
     return HttpResponse.json({ user: profileUser });
   }),

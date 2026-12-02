@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\ServiceBooking;
+use App\Modules\Scheduling\Http\Requests\RescheduleBookingRequest;
 use App\Modules\Scheduling\Http\Requests\StoreBookingRequest;
 use App\Modules\Scheduling\Services\BookingService;
+use App\Modules\Scheduling\Support\BookingRequestData;
+use App\Modules\Scheduling\Support\CustomerBookingPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -13,6 +16,7 @@ class BookingController extends Controller
 {
     public function __construct(
         private readonly BookingService $bookingService,
+        private readonly CustomerBookingPresenter $presenter,
     ) {}
 
     /**
@@ -28,15 +32,11 @@ class BookingController extends Controller
 
         $booking = $this->bookingService->confirmBooking(
             $request->user(),
-            $request->validated('service_id'),
-            $window['scheduled_slot_start'],
-            $window['scheduled_slot_end'],
-            $request->validated('address_id'),
-            $request->validated('problem_description'),
+            BookingRequestData::fromValidated($request->validated(), $window),
         );
 
         return response()->json([
-            'booking' => $booking->load('service'),
+            'booking' => $this->presenter->present($booking->load('service')),
         ], 201);
     }
 
@@ -47,6 +47,7 @@ class BookingController extends Controller
     public function index(Request $request): JsonResponse
     {
         $bookings = $this->bookingService->listBookings($request->user());
+        $bookings->through(fn (ServiceBooking $booking): array => $this->presenter->present($booking));
 
         return response()->json([
             'bookings' => $bookings,
@@ -63,7 +64,7 @@ class BookingController extends Controller
         $booking = $this->bookingService->getBooking($request->user(), $booking->id);
 
         return response()->json([
-            'booking' => $booking,
+            'booking' => $this->presenter->present($booking),
         ]);
     }
 
@@ -80,7 +81,23 @@ class BookingController extends Controller
         $booking = $this->bookingService->cancelBooking($request->user(), $booking);
 
         return response()->json([
-            'booking' => $booking,
+            'booking' => $this->presenter->present($booking->load('service')),
         ]);
+    }
+
+    public function reschedule(RescheduleBookingRequest $request, ServiceBooking $booking): JsonResponse
+    {
+        $window = $request->window();
+
+        $newBooking = $this->bookingService->rescheduleBooking(
+            $request->user(),
+            $booking,
+            $window['scheduled_slot_start'],
+            $window['scheduled_slot_end'],
+        );
+
+        return response()->json([
+            'booking' => $this->presenter->present($newBooking->load('service')),
+        ], 201);
     }
 }

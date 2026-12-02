@@ -4,6 +4,7 @@ import type {
   Brand,
   CartItem,
   Category,
+  Gender,
   HomepageBanner,
   Product,
   ProductImage,
@@ -31,6 +32,7 @@ export const testUser: User = {
   id: 7,
   name: "Ada Lovelace",
   email: "ada@example.test",
+  gender: "male",
   role: { id: 2, name: "Customer", slug: "customer" },
 };
 
@@ -705,6 +707,13 @@ export const callCounts = {
   orderCancel: 0,
   wishlist: 0,
   wishlistToggle: 0,
+  bookings: 0,
+  bookingShow: 0,
+  bookingCreate: 0,
+  bookingCancel: 0,
+  bookingAvailability: 0,
+  bookingReschedule: 0,
+  serviceableAreas: 0,
   reset() {
     this.login = 0;
     this.register = 0;
@@ -730,6 +739,13 @@ export const callCounts = {
     this.orderCancel = 0;
     this.wishlist = 0;
     this.wishlistToggle = 0;
+    this.bookings = 0;
+    this.bookingShow = 0;
+    this.bookingCreate = 0;
+    this.bookingCancel = 0;
+    this.bookingAvailability = 0;
+    this.bookingReschedule = 0;
+    this.serviceableAreas = 0;
   },
 };
 
@@ -793,9 +809,11 @@ export const handlers = [
   http.post(REGISTER_URL, async ({ request }) => {
     callCounts.register += 1;
     const body = (await request.json()) as {
+      name?: string;
       email?: string;
       password?: string;
       password_confirmation?: string;
+      gender?: string;
     };
 
     if (body.email === "taken@example.test") {
@@ -812,9 +830,25 @@ export const handlers = [
         password: ["The password confirmation does not match."],
       });
     }
+    const allowedGenders: Gender[] = ["male", "female", "other"];
+    if (!body.gender || !allowedGenders.includes(body.gender as Gender)) {
+      return validationFailed({
+        gender: ["The selected gender is invalid."],
+      });
+    }
 
     session.start();
-    return HttpResponse.json<AuthUserResponse>({ user: testUser }, { status: 201 });
+    return HttpResponse.json<AuthUserResponse>(
+      {
+        user: {
+          ...testUser,
+          name: body.name ?? testUser.name,
+          email: body.email ?? testUser.email,
+          gender: body.gender as Gender,
+        },
+      },
+      { status: 201 },
+    );
   }),
 
   http.get(USER_URL, () => {

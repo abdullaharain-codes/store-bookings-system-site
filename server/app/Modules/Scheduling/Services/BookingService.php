@@ -3,12 +3,14 @@
 namespace App\Modules\Scheduling\Services;
 
 use App\Models\Address;
-use App\Models\BusinessSetting;
 use App\Models\Service;
 use App\Models\ServiceBooking;
 use App\Models\User;
 use App\Modules\Notifications\Services\NotificationService;
 use App\Modules\Scheduling\Exceptions\SchedulingValidationException;
+use App\Modules\Scheduling\Support\BookingCancellationReasons;
+use App\Modules\Scheduling\Support\BookingRequestData;
+use App\Modules\Scheduling\Support\CancellationCutoff;
 use App\Shared\AuditLogger;
 use App\Shared\Exceptions\ResourceNotFoundException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -30,6 +32,8 @@ class BookingService
         private readonly SlotHoldService $slotHold,
         private readonly AuditLogger $auditLogger,
         private readonly NotificationService $notificationService,
+        private readonly ServiceableAreaService $serviceableAreas,
+        private readonly CancellationCutoff $cancellationCutoff,
     ) {}
 
     /**
@@ -49,35 +53,45 @@ class BookingService
      *                                   does not belong to the user
      * @throws \InvalidArgumentException if startsAt >= endsAt
      */
-    public function confirmBooking(
-        User $user,
-        int $serviceId,
-        Carbon $startsAt,
-        Carbon $endsAt,
-        ?int $addressId = null,
-        ?string $problemDescription = null,
-    ): ServiceBooking {
+    public function confirmBooking(User $user, BookingRequestData $data): ServiceBooking
+    {
         // ── 1. Address ownership check (customer only) ──
         // An optional address must belong to the caller. Same pattern as
         // OrderService::placeOrder (which snapshots the address): the
         // FormRequest only verifies the row exists, the SERVICE owns the
         // ownership rule (rules.md §9) — never let one customer book with
         // another customer's address.
-        if ($addressId !== null) {
-            $address = Address::find($addressId);
+        $address = Address::find($data->addressId);
 
-            if (! $address || $address->user_id !== $user->id) {
-                throw new ResourceNotFoundException;
-            }
+        if (! $address || $address->user_id !== $user->id) {
+            throw new ResourceNotFoundException;
         }
 
-        return DB::transaction(function () use ($user, $serviceId, $startsAt, $endsAt, $addressId, $problemDescription) {
+        if ($user->gender === null) {
+            throw new SchedulingValidationException(
+                'Please set your gender in your profile before booking.',
+            );
+        }
+
+        if ($address->map_link === null) {
+            throw new SchedulingValidationException(
+                'Please add a Google Maps link to this address before booking.',
+            );
+        }
+
+        if (! $this->serviceableAreas->isServiceable($address->city)) {
+            throw new SchedulingValidationException(
+                'We do not currently serve '.$address->city.'. Please choose an address in a served area.',
+            );
+        }
+
+        return DB::transaction(function () use ($user, $data, $address) {
             // Not-found pattern (architecture.md §10): missing and unpublished
             // are deliberately indistinguishable via the shared
             // ResourceNotFoundException (→ 404), matching how unpublished
             // products are handled in CartService's world.
             $service = Service::query()
-                ->where('id', $serviceId)
+                ->where('id', $data->serviceId)
                 ->where('is_published', true)
                 ->first();
 
@@ -89,26 +103,38 @@ class BookingService
             // A concurrent confirmBooking for an overlapping window is
             // serialised here on SQLite (IMMEDIATE file lock) and MySQL
             // (lockForUpdate row locks on the checked windows).
-            $hold = $this->slotHold->attemptHold($startsAt, $endsAt, $user->id);
+            $hold = $this->slotHold->attemptHold($data->startsAt, $data->endsAt, $user->id);
 
             // Once a real booking exists, the window is reserved by the
-            // booking row itself — an overlapping NON-cancelled booking blocks
+            // booking row itself - an overlapping NON-cancelled booking blocks
             // this one. This is the "ServiceBooking's own status/window"
             // enforcement: the guard below is the minimal creation-time slice;
             // the full availability query is Phase 8.3's scope. It also closes
             // the window left by releasing the hold below: the moment the
             // winner commits, a waiting contender must NOT be able to book the
             // same window again.
-            $this->assertNoOverlappingBooking($startsAt, $endsAt);
+            $this->assertNoOverlappingBooking($data->startsAt, $data->endsAt);
 
             $booking = ServiceBooking::query()->create([
                 'user_id' => $user->id,
                 'service_id' => $service->id,
-                'address_id' => $addressId,
-                'scheduled_slot_start' => $startsAt,
-                'scheduled_slot_end' => $endsAt,
+                'address_id' => $address->id,
+                'recipient_name' => $address->recipient_name,
+                'phone' => $address->phone,
+                'address_line_1' => $address->address_line_1,
+                'address_line_2' => $address->address_line_2,
+                'city' => $address->city,
+                'postal_code' => $address->postal_code,
+                'map_link' => $address->map_link,
+                'customer_gender' => $user->gender,
+                'scheduled_slot_start' => $data->startsAt,
+                'scheduled_slot_end' => $data->endsAt,
                 'status' => 'pending',
-                'problem_description' => $problemDescription,
+                'problem_description' => $data->problemDescription,
+                'issue_type' => $data->issueType,
+                'device_type' => $data->deviceType,
+                'brand' => $data->brand,
+                'model' => $data->model,
             ]);
 
             $this->auditLogger->log('ServiceBooking', $booking->id, 'created');
@@ -155,6 +181,7 @@ class BookingService
     public function listBookings(User $user): LengthAwarePaginator
     {
         return ServiceBooking::query()
+            ->with('service')
             ->where('user_id', $user->id)
             ->orderByDesc('created_at')
             ->paginate(15);
@@ -382,6 +409,100 @@ class BookingService
     }
 
     /**
+     * The exact customer cancellation blockers, in the same order the
+     * cancelBooking() guard uses. Ownership is deliberately not part of this
+     * predicate: the caller already performed that check (404, not 422).
+     */
+    public function customerCancelBlockReason(ServiceBooking $booking): ?string
+    {
+        $reason = $this->terminalCancelBlockReason($booking);
+
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        if ($booking->status === 'technician_on_the_way') {
+            return 'This booking cannot be cancelled because the technician is already on the way.';
+        }
+
+        return $this->cancelCutoffBlockReason($booking);
+    }
+
+    /**
+     * The exact customer reschedule blockers, in the same order
+     * rescheduleBooking() uses. The same-slot check is not part of this
+     * predicate because it needs the requested new window.
+     */
+    public function customerRescheduleBlockReason(ServiceBooking $booking): ?string
+    {
+        $reason = $this->rescheduleStatusBlockReason($booking);
+
+        if ($reason !== null) {
+            return $reason;
+        }
+
+        return $this->rescheduleCutoffBlockReason($booking);
+    }
+
+    private function terminalCancelBlockReason(ServiceBooking $booking): ?string
+    {
+        if ($booking->status === 'completed') {
+            return 'A completed booking cannot be cancelled.';
+        }
+
+        if ($booking->status === 'cancelled') {
+            return 'This booking has already been cancelled.';
+        }
+
+        return null;
+    }
+
+    private function rescheduleStatusBlockReason(ServiceBooking $booking): ?string
+    {
+        if ($booking->status === 'completed') {
+            return 'A completed booking cannot be rescheduled.';
+        }
+
+        if ($booking->status === 'cancelled') {
+            return 'A cancelled booking cannot be rescheduled.';
+        }
+
+        if ($booking->status === 'technician_on_the_way') {
+            return 'This booking cannot be rescheduled because the technician is already on the way.';
+        }
+
+        if (! in_array($booking->status, ['pending', 'confirmed'], true)) {
+            return 'Only pending or confirmed bookings can be rescheduled.';
+        }
+
+        return null;
+    }
+
+    private function cancelCutoffBlockReason(ServiceBooking $booking): ?string
+    {
+        $cutoffMinutes = $this->cancellationCutoff->minutes();
+        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
+
+        if (now()->greaterThanOrEqualTo($cutoff)) {
+            return "Bookings can only be cancelled at least {$cutoffMinutes} minutes before the scheduled slot.";
+        }
+
+        return null;
+    }
+
+    private function rescheduleCutoffBlockReason(ServiceBooking $booking): ?string
+    {
+        $cutoffMinutes = $this->cancellationCutoff->minutes();
+        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
+
+        if (now()->greaterThanOrEqualTo($cutoff)) {
+            return "Bookings can only be rescheduled at least {$cutoffMinutes} minutes before the scheduled slot.";
+        }
+
+        return null;
+    }
+
+    /**
      * Cancellation/reschedule rule (PRD §10), enforced in the business layer.
      *
      * Mirrors OrderService::cancelOrder's shape: the caller + explicit
@@ -428,35 +549,13 @@ class BookingService
         //        nothing here). Mirror of OrderService::cancelOrder: a
         //        delivered/completed or already-cancelled record is a
         //        historical fact that must not be rewritten. ──
-        if ($booking->status === 'completed') {
-            throw new SchedulingValidationException(
-                'A completed booking cannot be cancelled.',
-            );
-        }
-
-        if ($booking->status === 'cancelled') {
-            throw new SchedulingValidationException(
-                'This booking has already been cancelled.',
-            );
-        }
-
         // ── 3. Customer cancellation rules (admin bypasses both) ──
-        if (! $isAdmin && $booking->status === 'technician_on_the_way') {
-            throw new SchedulingValidationException(
-                'This booking cannot be cancelled because the technician is already on the way.',
-            );
-        }
+        $blockReason = $isAdmin
+            ? $this->terminalCancelBlockReason($booking)
+            : $this->customerCancelBlockReason($booking);
 
-        $cutoffMinutes = (int) BusinessSetting::getValue('cancellation_cutoff_minutes', 120);
-
-        // Cancelling when now is at/after (slot start - cutoff) is blocked —
-        // includes slots already in progress or in the past.
-        $cutoff = $booking->scheduled_slot_start->copy()->subMinutes($cutoffMinutes);
-
-        if (! $isAdmin && now()->greaterThanOrEqualTo($cutoff)) {
-            throw new SchedulingValidationException(
-                "Bookings can only be cancelled at least {$cutoffMinutes} minutes before the scheduled slot.",
-            );
+        if ($blockReason !== null) {
+            throw new SchedulingValidationException($blockReason);
         }
 
         $previousStatus = $booking->status;
@@ -466,7 +565,13 @@ class BookingService
         // above (ownership, terminal states, the 2-hour cutoff) stay OUTSIDE
         // the transaction: they validate, they do not write.
         $booking = DB::transaction(function () use ($booking, $previousStatus, $isAdmin) {
-            $booking->update(['status' => 'cancelled', 'cancelled_at' => now()]);
+            $booking->update([
+                'status' => 'cancelled',
+                'cancelled_at' => now(),
+                'cancellation_reason' => $isAdmin
+                    ? BookingCancellationReasons::ADMIN
+                    : BookingCancellationReasons::CUSTOMER,
+            ]);
 
             $this->auditLogger->log('ServiceBooking', $booking->id, 'cancelled', [
                 'previous_status' => $previousStatus,
@@ -481,6 +586,116 @@ class BookingService
         $this->notificationService->notifyBookingStatusChanged($booking, $previousStatus);
 
         return $booking;
+    }
+
+    /**
+     * Reschedule a booking: cancel the old row and create a new booking in the
+     * same transaction. Snapshots/complaint data are copied from the old
+     * booking; the new slot is validated with the same hold/overlap rules as
+     * confirmBooking.
+     *
+     * @throws ResourceNotFoundException
+     * @throws SchedulingValidationException
+     */
+    public function rescheduleBooking(
+        User $actor,
+        ServiceBooking $booking,
+        Carbon $startsAt,
+        Carbon $endsAt,
+        bool $isAdmin = false,
+        ?string $reason = null,
+    ): ServiceBooking {
+        if (! $isAdmin && $booking->user_id !== $actor->id) {
+            throw new ResourceNotFoundException;
+        }
+
+        $blockReason = $isAdmin
+            ? $this->rescheduleStatusBlockReason($booking)
+            : $this->customerRescheduleBlockReason($booking);
+
+        if ($blockReason !== null) {
+            throw new SchedulingValidationException($blockReason);
+        }
+
+        if ($booking->scheduled_slot_start->equalTo($startsAt) && $booking->scheduled_slot_end->equalTo($endsAt)) {
+            throw new SchedulingValidationException('The new booking slot must be different from the current slot.');
+        }
+
+        $oldBookingId = $booking->id;
+
+        $newBooking = DB::transaction(function () use ($actor, $booking, $startsAt, $endsAt, $isAdmin, $reason, $oldBookingId) {
+            $booking = ServiceBooking::query()->whereKey($oldBookingId)->lockForUpdate()->firstOrFail();
+
+            if (! $isAdmin && $booking->user_id !== $actor->id) {
+                throw new ResourceNotFoundException;
+            }
+
+            if (($blockReason = $this->rescheduleStatusBlockReason($booking)) !== null) {
+                throw new SchedulingValidationException($blockReason);
+            }
+
+            $previousStatus = $booking->status;
+
+            // Cancel the old row FIRST so its own window does not block the new
+            // booking when windows overlap (e.g. shifting by 30 minutes).
+            $booking->update([
+                'status' => 'cancelled',
+                'cancelled_at' => now(),
+                'cancellation_reason' => BookingCancellationReasons::RESCHEDULED,
+                'cancellation_note' => $isAdmin ? $reason : null,
+            ]);
+
+            $service = Service::query()
+                ->where('id', $booking->service_id)
+                ->first();
+
+            if (! $service) {
+                throw new ResourceNotFoundException;
+            }
+
+            $hold = $this->slotHold->attemptHold($startsAt, $endsAt, $actor->id);
+            $this->assertNoOverlappingBooking($startsAt, $endsAt);
+
+            $newBooking = ServiceBooking::query()->create([
+                'user_id' => $booking->user_id,
+                'service_id' => $booking->service_id,
+                'technician_id' => $booking->technician_id,
+                'address_id' => $booking->address_id,
+                'recipient_name' => $booking->recipient_name,
+                'phone' => $booking->phone,
+                'address_line_1' => $booking->address_line_1,
+                'address_line_2' => $booking->address_line_2,
+                'city' => $booking->city,
+                'postal_code' => $booking->postal_code,
+                'map_link' => $booking->map_link,
+                'customer_gender' => $booking->customer_gender,
+                'scheduled_slot_start' => $startsAt,
+                'scheduled_slot_end' => $endsAt,
+                'status' => $previousStatus,
+                'problem_description' => $booking->problem_description,
+                'issue_type' => $booking->issue_type,
+                'device_type' => $booking->device_type,
+                'brand' => $booking->brand,
+                'model' => $booking->model,
+                'rescheduled_from_id' => $booking->id,
+            ]);
+
+            $this->auditLogger->log('ServiceBooking', $booking->id, 'rescheduled', [
+                'new_booking_id' => $newBooking->id,
+                'previous_status' => $previousStatus,
+                'cancelled_by' => $isAdmin ? 'admin' : 'customer',
+                'reason' => $isAdmin ? $reason : null,
+            ]);
+            $this->auditLogger->log('ServiceBooking', $newBooking->id, 'created');
+
+            $this->slotHold->releaseHold($hold);
+
+            return $newBooking;
+        });
+
+        $this->notificationService->notifyBookingRescheduled($newBooking, $booking, $isAdmin, $reason);
+
+        return $newBooking;
     }
 
     /**
