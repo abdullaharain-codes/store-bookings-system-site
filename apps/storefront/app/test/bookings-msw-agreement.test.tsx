@@ -8,13 +8,17 @@ import {
   getServiceAvailability,
   rescheduleBooking,
   useAuthStore,
+  type BookingStatus,
   type CreateBookingData,
 } from "@ecommerce/api-client";
 import { callCounts, session } from "./handlers";
 import {
   resetBookingsSource,
+  seedBooking,
+  setBookingBusinessTimezone,
   setBookingCancelCutoffError,
   setBookingConflictError,
+  setBookingCutoffMinutes,
   setBookingUserGender,
   setServiceableCities,
 } from "./handlers-bookings";
@@ -28,13 +32,24 @@ const testUser = {
   role: { id: 2, name: "Customer", slug: "customer" },
 };
 
+const FUTURE_START = "2099-11-24T09:00:00.000000Z";
+const FUTURE_END = "2099-11-24T10:00:00.000000Z";
+const NEXT_FUTURE_START = "2099-11-25T09:00:00.000000Z";
+const NEXT_FUTURE_END = "2099-11-25T10:00:00.000000Z";
+const LATER_FUTURE_START = "2099-11-26T09:00:00.000000Z";
+const LATER_FUTURE_END = "2099-11-26T10:00:00.000000Z";
+
+function minutesFromNow(minutes: number): string {
+  return new Date(Date.now() + minutes * 60_000).toISOString();
+}
+
 function bookingPayload(
   overrides: Partial<CreateBookingData> = {},
 ): CreateBookingData {
   return {
     service_id: 1,
-    scheduled_slot_start: "2026-11-24T09:00:00+05:00",
-    scheduled_slot_end: "2026-11-24T10:00:00+05:00",
+    scheduled_slot_start: FUTURE_START,
+    scheduled_slot_end: FUTURE_END,
     address_id: 1,
     issue_type: "hardware",
     device_type: "laptop",
@@ -50,6 +65,8 @@ describe("bookings MSW agreement (B5-1 contract)", () => {
     resetBookingsSource();
     setBookingConflictError(false);
     setBookingCancelCutoffError(false);
+    setBookingCutoffMinutes(120);
+    setBookingBusinessTimezone("Asia/Karachi");
     setBookingUserGender("male");
     setServiceableCities(["Lahore", "Karachi"]);
     setAddressesSource(testAddresses);
@@ -288,6 +305,18 @@ describe("bookings MSW agreement (B5-1 contract)", () => {
     expect(callCounts.bookingCancel).toBe(1);
     expect(result.booking.status).toBe("cancelled");
     expect(result.booking.cancellation_reason).toBe("customer");
+    expect(result.booking.can_cancel).toBe(false);
+    expect(result.booking.can_reschedule).toBe(false);
+    expect(result.booking.cancel_blocked_reason).toBe(
+      "This booking has already been cancelled.",
+    );
+    expect(result.booking.reschedule_blocked_reason).toBe(
+      "A cancelled booking cannot be rescheduled.",
+    );
+    expect(result.booking.service).toMatchObject({
+      id: 1,
+      slug: "ac-repair",
+    });
     expect(recordedRequests).toContain(`POST /api/v1/bookings/${created.booking.id}/cancel`);
   });
 
@@ -423,8 +452,8 @@ describe("bookings MSW agreement (B5-1 contract)", () => {
     const created = await createBooking(bookingPayload());
 
     const result = await rescheduleBooking(created.booking.id, {
-      scheduled_slot_start: "2026-11-25T09:00:00+05:00",
-      scheduled_slot_end: "2026-11-25T10:00:00+05:00",
+      scheduled_slot_start: NEXT_FUTURE_START,
+      scheduled_slot_end: NEXT_FUTURE_END,
     });
 
     expect(callCounts.bookingReschedule).toBe(1);
@@ -450,8 +479,8 @@ describe("bookings MSW agreement (B5-1 contract)", () => {
     const first = await createBooking(bookingPayload());
     const second = await createBooking(
       bookingPayload({
-        scheduled_slot_start: "2026-11-25T09:00:00+05:00",
-        scheduled_slot_end: "2026-11-25T10:00:00+05:00",
+        scheduled_slot_start: NEXT_FUTURE_START,
+        scheduled_slot_end: NEXT_FUTURE_END,
       }),
     );
 
@@ -466,5 +495,273 @@ describe("bookings MSW agreement (B5-1 contract)", () => {
         data: { message: "This time slot is no longer available. Please choose a different time." },
       },
     });
+  });
+
+  it("GET /bookings is newest-first, 15 per page, and reports last_page/total with a page-2 remainder", async () => {
+    for (let id = 1; id <= 16; id += 1) {
+      const createdAt = `2026-01-${String(id).padStart(2, "0")}T10:00:00.000000Z`;
+      seedBooking({
+        id,
+        status: "pending",
+        scheduled_slot_start: FUTURE_START,
+        scheduled_slot_end: FUTURE_END,
+        created_at: createdAt,
+        updated_at: createdAt,
+      });
+    }
+
+    const firstPage = await getBookings();
+    expect(firstPage.bookings.total).toBe(16);
+    expect(firstPage.bookings.per_page).toBe(15);
+    expect(firstPage.bookings.last_page).toBe(2);
+    expect(firstPage.bookings.current_page).toBe(1);
+    expect(firstPage.bookings.from).toBe(1);
+    expect(firstPage.bookings.to).toBe(15);
+    expect(firstPage.bookings.data).toHaveLength(15);
+    expect(firstPage.bookings.data.map((booking) => booking.id)).toEqual([
+      16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2,
+    ]);
+
+    const secondPage = await getBookings(2);
+    expect(secondPage.bookings.total).toBe(16);
+    expect(secondPage.bookings.last_page).toBe(2);
+    expect(secondPage.bookings.current_page).toBe(2);
+    expect(secondPage.bookings.from).toBe(16);
+    expect(secondPage.bookings.to).toBe(16);
+    expect(secondPage.bookings.data.map((booking) => booking.id)).toEqual([1]);
+  });
+
+  it("GET /bookings breaks equal created_at values by id DESC", async () => {
+    const createdAt = "2026-02-01T10:00:00.000000Z";
+    seedBooking({
+      id: 41,
+      scheduled_slot_start: FUTURE_START,
+      scheduled_slot_end: FUTURE_END,
+      created_at: createdAt,
+      updated_at: createdAt,
+    });
+    seedBooking({
+      id: 42,
+      scheduled_slot_start: NEXT_FUTURE_START,
+      scheduled_slot_end: NEXT_FUTURE_END,
+      created_at: createdAt,
+      updated_at: createdAt,
+    });
+
+    const result = await getBookings();
+
+    expect(result.bookings.data.map((booking) => booking.id)).toEqual([42, 41]);
+  });
+
+  it("list, show, create, cancel and reschedule responses carry the five server action keys", async () => {
+    const allowedActions = {
+      can_cancel: true,
+      can_reschedule: true,
+      cancel_blocked_reason: null,
+      reschedule_blocked_reason: null,
+      business_timezone: "Asia/Karachi",
+    };
+
+    const created = await createBooking(bookingPayload());
+    expect(created.booking).toMatchObject(allowedActions);
+
+    const shown = await getBooking(created.booking.id);
+    expect(shown.booking).toMatchObject(allowedActions);
+
+    const list = await getBookings();
+    const listed = list.bookings.data.find(
+      (booking) => booking.id === created.booking.id,
+    );
+    expect(listed).toBeDefined();
+    expect(listed).toMatchObject({
+      ...allowedActions,
+      service: expect.objectContaining({
+        id: 1,
+        slug: "ac-repair",
+      }),
+    });
+
+    const cancelled = await cancelBooking(created.booking.id);
+    expect(cancelled.booking).toMatchObject({
+      can_cancel: false,
+      can_reschedule: false,
+      cancel_blocked_reason: "This booking has already been cancelled.",
+      reschedule_blocked_reason: "A cancelled booking cannot be rescheduled.",
+      business_timezone: "Asia/Karachi",
+    });
+
+    const pending = await createBooking(
+      bookingPayload({
+        scheduled_slot_start: NEXT_FUTURE_START,
+        scheduled_slot_end: NEXT_FUTURE_END,
+      }),
+    );
+    const rescheduled = await rescheduleBooking(pending.booking.id, {
+      scheduled_slot_start: LATER_FUTURE_START,
+      scheduled_slot_end: LATER_FUTURE_END,
+    });
+    expect(rescheduled.booking).toMatchObject(allowedActions);
+  });
+
+  it("cancel rejects completed, already-cancelled and technician-on-the-way rows with exact messages", async () => {
+    const completed = seedBooking({ status: "completed" });
+    await expect(cancelBooking(completed.id)).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: { message: "A completed booking cannot be cancelled." },
+      },
+    });
+
+    const cancelled = seedBooking({ status: "cancelled" });
+    await expect(cancelBooking(cancelled.id)).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: { message: "This booking has already been cancelled." },
+      },
+    });
+
+    const technician = seedBooking({ status: "technician_on_the_way" });
+    await expect(cancelBooking(technician.id)).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: {
+          message:
+            "This booking cannot be cancelled because the technician is already on the way.",
+        },
+      },
+    });
+  });
+
+  it("cancel rejects inside the configured cutoff with the configured minutes", async () => {
+    setBookingCutoffMinutes(45);
+    const booking = seedBooking({
+      scheduled_slot_start: minutesFromNow(30),
+      scheduled_slot_end: minutesFromNow(90),
+    });
+
+    await expect(cancelBooking(booking.id)).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: {
+          message:
+            "Bookings can only be cancelled at least 45 minutes before the scheduled slot.",
+        },
+      },
+    });
+  });
+
+  it("reschedule rejects completed, cancelled, technician and unknown statuses with exact messages", async () => {
+    const target = {
+      scheduled_slot_start: NEXT_FUTURE_START,
+      scheduled_slot_end: NEXT_FUTURE_END,
+    };
+    const cases: Array<[BookingStatus, string]> = [
+      ["completed", "A completed booking cannot be rescheduled."],
+      ["cancelled", "A cancelled booking cannot be rescheduled."],
+      [
+        "technician_on_the_way",
+        "This booking cannot be rescheduled because the technician is already on the way.",
+      ],
+      ["on_hold" as BookingStatus, "Only pending or confirmed bookings can be rescheduled."],
+    ];
+
+    for (const [status, message] of cases) {
+      const booking = seedBooking({ status });
+      await expect(rescheduleBooking(booking.id, target)).rejects.toMatchObject({
+        response: { status: 422, data: { message } },
+      });
+    }
+  });
+
+  it("reschedule rejects inside the configured cutoff with the configured minutes", async () => {
+    setBookingCutoffMinutes(90);
+    const booking = seedBooking({
+      scheduled_slot_start: minutesFromNow(30),
+      scheduled_slot_end: minutesFromNow(90),
+    });
+
+    await expect(
+      rescheduleBooking(booking.id, {
+        scheduled_slot_start: NEXT_FUTURE_START,
+        scheduled_slot_end: NEXT_FUTURE_END,
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: {
+          message:
+            "Bookings can only be rescheduled at least 90 minutes before the scheduled slot.",
+        },
+      },
+    });
+  });
+
+  it("reschedule rejects the current slot with the exact same-slot message", async () => {
+    const booking = seedBooking({
+      scheduled_slot_start: FUTURE_START,
+      scheduled_slot_end: FUTURE_END,
+    });
+
+    await expect(
+      rescheduleBooking(booking.id, {
+        scheduled_slot_start: FUTURE_START,
+        scheduled_slot_end: FUTURE_END,
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        status: 422,
+        data: {
+          message: "The new booking slot must be different from the current slot.",
+        },
+      },
+    });
+  });
+
+  it("cancelled and completed list rows expose non-null server block reasons", async () => {
+    const cancelled = seedBooking({ status: "cancelled" });
+    const completed = seedBooking({ status: "completed" });
+
+    const list = await getBookings();
+    const cancelledRow = list.bookings.data.find(
+      (booking) => booking.id === cancelled.id,
+    );
+    const completedRow = list.bookings.data.find(
+      (booking) => booking.id === completed.id,
+    );
+
+    expect(cancelledRow).toMatchObject({
+      can_cancel: false,
+      can_reschedule: false,
+      cancel_blocked_reason: "This booking has already been cancelled.",
+      reschedule_blocked_reason: "A cancelled booking cannot be rescheduled.",
+    });
+    expect(completedRow).toMatchObject({
+      can_cancel: false,
+      can_reschedule: false,
+      cancel_blocked_reason: "A completed booking cannot be cancelled.",
+      reschedule_blocked_reason: "A completed booking cannot be rescheduled.",
+    });
+  });
+
+  it("uses the configured business timezone on booking responses", async () => {
+    setBookingBusinessTimezone("Asia/Dubai");
+    const booking = seedBooking({
+      scheduled_slot_start: FUTURE_START,
+      scheduled_slot_end: FUTURE_END,
+    });
+
+    const shown = await getBooking(booking.id);
+    expect(shown.booking.business_timezone).toBe("Asia/Dubai");
+    const list = await getBookings();
+    expect(
+      list.bookings.data.find((row) => row.id === booking.id)?.business_timezone,
+    ).toBe("Asia/Dubai");
+    const created = await createBooking(
+      bookingPayload({
+        scheduled_slot_start: NEXT_FUTURE_START,
+        scheduled_slot_end: NEXT_FUTURE_END,
+      }),
+    );
+    expect(created.booking.business_timezone).toBe("Asia/Dubai");
   });
 });

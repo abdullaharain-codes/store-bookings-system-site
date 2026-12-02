@@ -4,10 +4,10 @@
  *
  * Server contract (STEP 0, BK-0, 2026-11-23):
  * - POST   /bookings                    -> 201 { booking } (loads service)
- * - GET    /bookings                    -> 200 { bookings: paginator } (no service eager load)
+ * - GET    /bookings                    -> 200 { bookings: paginator } (loads service)
  * - GET    /bookings/{id}               -> 200 { booking } (loads service)
- * - POST   /bookings/{id}/cancel        -> 200 { booking }
- * - POST   /bookings/{id}/reschedule    -> 201 { booking } (new booking)
+ * - POST   /bookings/{id}/cancel        -> 200 { booking } (loads service)
+ * - POST   /bookings/{id}/reschedule    -> 201 { booking } (new row, loads service)
  * - GET    /serviceable-areas           -> 200 { cities, restricted }
  * - GET    /services/{slug}/availability?date=YYYY-MM-DD[&mode=nearest]
  *                                       -> 200 { service, date, timezone, slots, nearest_slot? }
@@ -103,6 +103,15 @@ export interface Booking {
   rescheduled_from_id?: number | null;
   created_at?: string;
   updated_at?: string;
+  /**
+   * Server-authoritative customer action flags from CustomerBookingPresenter
+   * (BE7d). Admin booking payloads are not decorated with these keys.
+   */
+  can_cancel: boolean;
+  can_reschedule: boolean;
+  cancel_blocked_reason: string | null;
+  reschedule_blocked_reason: string | null;
+  business_timezone: string;
   service?: BookingServiceSummary;
   [key: string]: unknown;
 }

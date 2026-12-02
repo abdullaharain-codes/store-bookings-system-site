@@ -22,18 +22,23 @@ import { getAddressesSource } from "./handlers-addresses";
  *        09:00-18:00 with 60 min duration and 15 min buffer (Mon-Sat style).
  * - POST /bookings -> 201 { booking } (service loaded; create omits the four
  *        nullable columns the real API omits on create)
- * - GET  /bookings -> 200 { bookings: full Laravel paginator }
+ * - GET  /bookings -> 200 { bookings: full Laravel paginator } (service loaded,
+ *        created_at DESC with an id DESC tie-break, 15 per page)
  * - GET  /bookings/{id} -> 200 { booking } (service loaded, full shape)
- * - POST /bookings/{id}/cancel -> 200 { booking }
- * - POST /bookings/{id}/reschedule -> 201 { booking } (new row)
+ * - POST /bookings/{id}/cancel -> 200 { booking } (service loaded)
+ * - POST /bookings/{id}/reschedule -> 201 { booking } (new row, service loaded)
+ * - Every booking response appends the five customer-only BE7d keys:
+ *        can_cancel, can_reschedule, cancel_blocked_reason,
+ *        reschedule_blocked_reason, business_timezone. The four action values
+ *        come from computeBookingActions(), the single mirror of the server
+ *        predicates; both endpoints reject with the same message.
  * - Ownership/unknown booking or address -> 404 { message: "Not Found" }
  * - Validation -> 422 { message, errors } (StoreBookingRequest rules)
  * - Domain prereqs -> 422 message-only (gender / map_link / serviceable city)
  * - Real overlap conflict -> 422 slot unavailable
- * - Cancel already cancelled -> 422 "This booking has already been cancelled."
- * - Cutoff rejection is flag-driven (setBookingCancelCutoffError) because real
- *   cutoff depends on current time vs slot start and business settings; tests
- *   need deterministic control without time mocking.
+ * - Cutoff uses the real slot-start comparison and setBookingCutoffMinutes()
+ *        (default 120). setBookingCancelCutoffError(true) remains available as
+ *        the deterministic forced-cutoff switch.
  *
  * The default serviceable list is the two cities in the address fixtures so a
  * test can exercise both allowed and blocked addresses without setup. The real
@@ -85,6 +90,9 @@ interface StoredBooking extends Booking {
   user_id: number;
 }
 
+const DEFAULT_BOOKING_CUTOFF_MINUTES = 120;
+const DEFAULT_BOOKING_BUSINESS_TIMEZONE = "Asia/Karachi";
+
 let bookings: StoredBooking[] = [];
 let nextBookingId = 100;
 let forceConflict = false;
@@ -92,9 +100,101 @@ let forceCancelCutoff = false;
 let bookingUserGender: Gender | null = "male";
 let serviceableCities: string[] = ["Lahore", "Karachi"];
 let lastBookingCreateBody: Record<string, unknown> | null = null;
+let bookingCutoffMinutes = DEFAULT_BOOKING_CUTOFF_MINUTES;
+let bookingBusinessTimezone = DEFAULT_BOOKING_BUSINESS_TIMEZONE;
 
 function cloneService(service: BookingServiceFull): BookingServiceFull {
   return { ...service };
+}
+
+const COMPLETED_CANCEL_REASON = "A completed booking cannot be cancelled.";
+const CANCELLED_CANCEL_REASON = "This booking has already been cancelled.";
+const TECHNICIAN_CANCEL_REASON =
+  "This booking cannot be cancelled because the technician is already on the way.";
+const COMPLETED_RESCHEDULE_REASON =
+  "A completed booking cannot be rescheduled.";
+const CANCELLED_RESCHEDULE_REASON =
+  "A cancelled booking cannot be rescheduled.";
+const TECHNICIAN_RESCHEDULE_REASON =
+  "This booking cannot be rescheduled because the technician is already on the way.";
+const UNAVAILABLE_RESCHEDULE_STATUS_REASON =
+  "Only pending or confirmed bookings can be rescheduled.";
+const SAME_SLOT_REASON =
+  "The new booking slot must be different from the current slot.";
+
+function cancelCutoffReason(minutes: number): string {
+  return `Bookings can only be cancelled at least ${minutes} minutes before the scheduled slot.`;
+}
+
+function rescheduleCutoffReason(minutes: number): string {
+  return `Bookings can only be rescheduled at least ${minutes} minutes before the scheduled slot.`;
+}
+
+interface BookingActions {
+  can_cancel: boolean;
+  can_reschedule: boolean;
+  cancel_blocked_reason: string | null;
+  reschedule_blocked_reason: string | null;
+}
+
+/**
+ * Mirror of BookingService::customerCancelBlockReason() and
+ * customerRescheduleBlockReason() (BE7d). Status checks run in the server's
+ * order before the cutoff check; both endpoints and every serialized booking
+ * read their rules from this one function.
+ */
+function computeBookingActions(
+  booking: Pick<Booking, "status" | "scheduled_slot_start">,
+  cutoffMinutes: number,
+  now: Date,
+): BookingActions {
+  let cancelBlockedReason: string | null = null;
+
+  if (booking.status === "completed") {
+    cancelBlockedReason = COMPLETED_CANCEL_REASON;
+  } else if (booking.status === "cancelled") {
+    cancelBlockedReason = CANCELLED_CANCEL_REASON;
+  } else if (booking.status === "technician_on_the_way") {
+    cancelBlockedReason = TECHNICIAN_CANCEL_REASON;
+  } else {
+    const startMs = Date.parse(booking.scheduled_slot_start);
+    const cutoffMs = startMs - cutoffMinutes * 60_000;
+    if (!Number.isNaN(startMs) && now.getTime() >= cutoffMs) {
+      cancelBlockedReason = cancelCutoffReason(cutoffMinutes);
+    }
+  }
+
+  let rescheduleBlockedReason: string | null = null;
+
+  if (booking.status === "completed") {
+    rescheduleBlockedReason = COMPLETED_RESCHEDULE_REASON;
+  } else if (booking.status === "cancelled") {
+    rescheduleBlockedReason = CANCELLED_RESCHEDULE_REASON;
+  } else if (booking.status === "technician_on_the_way") {
+    rescheduleBlockedReason = TECHNICIAN_RESCHEDULE_REASON;
+  } else if (booking.status !== "pending" && booking.status !== "confirmed") {
+    rescheduleBlockedReason = UNAVAILABLE_RESCHEDULE_STATUS_REASON;
+  } else {
+    const startMs = Date.parse(booking.scheduled_slot_start);
+    const cutoffMs = startMs - cutoffMinutes * 60_000;
+    if (!Number.isNaN(startMs) && now.getTime() >= cutoffMs) {
+      rescheduleBlockedReason = rescheduleCutoffReason(cutoffMinutes);
+    }
+  }
+
+  return {
+    can_cancel: cancelBlockedReason === null,
+    can_reschedule: rescheduleBlockedReason === null,
+    cancel_blocked_reason: cancelBlockedReason,
+    reschedule_blocked_reason: rescheduleBlockedReason,
+  };
+}
+
+function customerActions(booking: StoredBooking) {
+  return {
+    ...computeBookingActions(booking, bookingCutoffMinutes, new Date()),
+    business_timezone: bookingBusinessTimezone,
+  };
 }
 
 function toDetailBooking(booking: StoredBooking): Booking {
@@ -130,6 +230,7 @@ function toDetailBooking(booking: StoredBooking): Booking {
     service: booking.service
       ? (cloneService(booking.service as BookingServiceFull) as Booking["service"])
       : undefined,
+    ...customerActions(booking),
   };
 }
 
@@ -165,6 +266,7 @@ function toCreateBooking(booking: StoredBooking) {
     created_at: booking.created_at,
     updated_at: booking.updated_at,
     service: cloneService(booking.service as BookingServiceFull),
+    ...customerActions(booking),
   };
 }
 
@@ -197,13 +299,7 @@ function conflictError(): HttpResponse<{ message: string }> {
 }
 
 function cutoffError(): HttpResponse<{ message: string }> {
-  return domainError(
-    "Bookings can only be cancelled at least 120 minutes before the scheduled slot.",
-  );
-}
-
-function alreadyCancelledError(): HttpResponse<{ message: string }> {
-  return domainError("This booking has already been cancelled.");
+  return domainError(cancelCutoffReason(bookingCutoffMinutes));
 }
 
 function asBookingStatus(value: unknown): BookingStatus {
@@ -331,6 +427,16 @@ function hasOverlapConflict(
   );
 }
 
+function createdAtMillis(booking: StoredBooking): number {
+  const createdAt = booking.created_at ? Date.parse(booking.created_at) : Number.NaN;
+  return Number.isNaN(createdAt) ? 0 : createdAt;
+}
+
+function newestFirst(a: StoredBooking, b: StoredBooking): number {
+  const byCreatedAt = createdAtMillis(b) - createdAtMillis(a);
+  return byCreatedAt !== 0 ? byCreatedAt : b.id - a.id;
+}
+
 export function resetBookingsSource() {
   bookings = [];
   nextBookingId = 100;
@@ -341,6 +447,8 @@ export function resetBookingsSource() {
   bookingUserGender = "male";
   serviceableCities = ["Lahore", "Karachi"];
   lastBookingCreateBody = null;
+  bookingCutoffMinutes = DEFAULT_BOOKING_CUTOFF_MINUTES;
+  bookingBusinessTimezone = DEFAULT_BOOKING_BUSINESS_TIMEZONE;
 }
 
 export function setBookingConflictError(enabled: boolean) {
@@ -349,6 +457,14 @@ export function setBookingConflictError(enabled: boolean) {
 
 export function setBookingCancelCutoffError(enabled: boolean) {
   forceCancelCutoff = enabled;
+}
+
+export function setBookingCutoffMinutes(minutes: number) {
+  bookingCutoffMinutes = minutes;
+}
+
+export function setBookingBusinessTimezone(timezone: string) {
+  bookingBusinessTimezone = timezone;
 }
 
 export function setBookingUserGender(gender: Gender | null) {
@@ -372,6 +488,76 @@ export function setAvailabilityService(service: AvailabilityService) {
 /** The exact last POST /bookings body, for a wizard payload assertion. */
 export function getLastBookingCreateBody(): Record<string, unknown> | null {
   return lastBookingCreateBody;
+}
+
+/**
+ * Insert a readable booking row without going through POST /bookings. Tests use
+ * this for statuses and timestamps the customer API cannot create (completed,
+ * technician_on_the_way, old created_at, a slot already inside the cutoff).
+ */
+export function seedBooking(overrides: Partial<Booking> = {}): Booking {
+  const id = overrides.id ?? nextBookingId;
+  nextBookingId = Math.max(nextBookingId, id + 1);
+
+  const defaultStart = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+  const defaultEnd = new Date(defaultStart.getTime() + 60 * 60 * 1000);
+  const addressId = overrides.address_id ?? 1;
+  const address = getAddressesSource().find(
+    (candidate) => candidate.id === addressId,
+  );
+  const serviceId = overrides.service_id ?? 1;
+
+  const booking: StoredBooking = {
+    id,
+    user_id: overrides.user_id ?? 7,
+    service_id: serviceId,
+    technician_id: overrides.technician_id ?? null,
+    address_id: addressId,
+    scheduled_slot_start:
+      overrides.scheduled_slot_start ?? defaultStart.toISOString(),
+    scheduled_slot_end: overrides.scheduled_slot_end ?? defaultEnd.toISOString(),
+    status: overrides.status ?? "pending",
+    problem_description:
+      overrides.problem_description ?? "The screen flickers after startup.",
+    issue_type: overrides.issue_type ?? "hardware",
+    device_type: overrides.device_type ?? "laptop",
+    brand: overrides.brand ?? "Dell",
+    model: overrides.model ?? "XPS 13",
+    recipient_name: overrides.recipient_name ?? address?.recipient_name ?? "Ali Khan",
+    phone: overrides.phone ?? address?.phone ?? "03001234567",
+    address_line_1:
+      overrides.address_line_1 ?? address?.address_line_1 ?? "12 Mall Road",
+    address_line_2: overrides.address_line_2 ?? address?.address_line_2 ?? null,
+    city: overrides.city ?? address?.city ?? "Lahore",
+    postal_code: overrides.postal_code ?? address?.postal_code ?? "54000",
+    map_link:
+      overrides.map_link ??
+      address?.map_link ??
+      "https://www.google.com/maps/place/Lahore",
+    customer_gender: overrides.customer_gender ?? bookingUserGender,
+    final_price: overrides.final_price ?? null,
+    cancelled_at: overrides.cancelled_at ?? null,
+    cancellation_reason: overrides.cancellation_reason ?? null,
+    cancellation_note: overrides.cancellation_note ?? null,
+    rescheduled_from_id: overrides.rescheduled_from_id ?? null,
+    created_at: overrides.created_at ?? new Date().toISOString(),
+    updated_at: overrides.updated_at ?? new Date().toISOString(),
+    can_cancel: overrides.can_cancel ?? true,
+    can_reschedule: overrides.can_reschedule ?? true,
+    cancel_blocked_reason: overrides.cancel_blocked_reason ?? null,
+    reschedule_blocked_reason: overrides.reschedule_blocked_reason ?? null,
+    business_timezone:
+      overrides.business_timezone ?? bookingBusinessTimezone,
+    service: overrides.service
+      ? (cloneService(overrides.service as BookingServiceFull) as Booking["service"])
+      : (cloneService({
+          ...bookingService,
+          id: serviceId,
+        }) as Booking["service"]),
+  };
+
+  bookings.push(booking);
+  return toDetailBooking(booking);
 }
 
 export const bookingsHandlers = [
@@ -494,6 +680,11 @@ export const bookingsHandlers = [
       rescheduled_from_id: null,
       created_at: "2026-11-23T10:00:00.000000Z",
       updated_at: "2026-11-23T10:00:00.000000Z",
+      can_cancel: true,
+      can_reschedule: true,
+      cancel_blocked_reason: null,
+      reschedule_blocked_reason: null,
+      business_timezone: bookingBusinessTimezone,
       service: cloneService({
         ...bookingService,
         id: serviceId,
@@ -512,7 +703,10 @@ export const bookingsHandlers = [
     const pageRaw = url.searchParams.get("page");
     const page = pageRaw ? Math.max(1, Number(pageRaw) || 1) : 1;
     const perPage = 15;
-    const userBookings = bookings.filter((b) => b.user_id === 7).map(toDetailBooking);
+    const userBookings = bookings
+      .filter((b) => b.user_id === 7)
+      .sort(newestFirst)
+      .map(toDetailBooking);
     const total = userBookings.length;
     const lastPage = Math.max(1, Math.ceil(total / perPage));
     const startIndex = (page - 1) * perPage;
@@ -562,8 +756,13 @@ export const bookingsHandlers = [
     const id = Number(params.id);
     const booking = bookings.find((b) => b.id === id && b.user_id === 7);
     if (!booking) return notFound();
-    if (booking.status === "cancelled") {
-      return alreadyCancelledError();
+    const { cancel_blocked_reason } = computeBookingActions(
+      booking,
+      bookingCutoffMinutes,
+      new Date(),
+    );
+    if (cancel_blocked_reason) {
+      return domainError(cancel_blocked_reason);
     }
     if (forceCancelCutoff) {
       return cutoffError();
@@ -593,8 +792,13 @@ export const bookingsHandlers = [
     }
     if (Object.keys(errors).length > 0) return validationError(errors);
 
-    if (old.status !== "pending" && old.status !== "confirmed") {
-      return domainError("This booking cannot be rescheduled.");
+    const { reschedule_blocked_reason } = computeBookingActions(
+      old,
+      bookingCutoffMinutes,
+      new Date(),
+    );
+    if (reschedule_blocked_reason) {
+      return domainError(reschedule_blocked_reason);
     }
 
     const start = String(body.scheduled_slot_start);
@@ -607,6 +811,12 @@ export const bookingsHandlers = [
           "The scheduled slot end field must be a date after scheduled slot start.",
         ],
       });
+    }
+    if (
+      startMs === Date.parse(old.scheduled_slot_start) &&
+      endMs === Date.parse(old.scheduled_slot_end)
+    ) {
+      return domainError(SAME_SLOT_REASON);
     }
     if (forceConflict || hasOverlapConflict(old.service_id, start, end, old.id)) {
       return conflictError();

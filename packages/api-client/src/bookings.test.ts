@@ -73,6 +73,11 @@ const booking: Booking = {
   rescheduled_from_id: null,
   created_at: "2026-11-23T10:00:00.000000Z",
   updated_at: "2026-11-23T10:00:00.000000Z",
+  can_cancel: true,
+  can_reschedule: true,
+  cancel_blocked_reason: null,
+  reschedule_blocked_reason: null,
+  business_timezone: "Asia/Karachi",
   service: bookingService,
 };
 
@@ -102,6 +107,11 @@ const createBookingResponse: { booking: Booking } = {
     cancellation_note: null,
     created_at: "2026-11-23T10:00:00.000000Z",
     updated_at: "2026-11-23T10:00:00.000000Z",
+    can_cancel: true,
+    can_reschedule: true,
+    cancel_blocked_reason: null,
+    reschedule_blocked_reason: null,
+    business_timezone: "Asia/Karachi",
     service: bookingService,
   },
 };
@@ -146,6 +156,30 @@ describe("bookings", () => {
   beforeEach(() => {
     mockGet.mockReset();
     mockPost.mockReset();
+  });
+
+  it("keeps the five server-authoritative booking action keys on the Booking contract", () => {
+    const actionKeys: {
+      can_cancel: boolean;
+      can_reschedule: boolean;
+      cancel_blocked_reason: string | null;
+      reschedule_blocked_reason: string | null;
+      business_timezone: string;
+    } = {
+      can_cancel: booking.can_cancel,
+      can_reschedule: booking.can_reschedule,
+      cancel_blocked_reason: booking.cancel_blocked_reason,
+      reschedule_blocked_reason: booking.reschedule_blocked_reason,
+      business_timezone: booking.business_timezone,
+    };
+
+    expect(actionKeys).toEqual({
+      can_cancel: true,
+      can_reschedule: true,
+      cancel_blocked_reason: null,
+      reschedule_blocked_reason: null,
+      business_timezone: "Asia/Karachi",
+    });
   });
 
   it("getServiceAvailability calls GET /services/{slug}/availability with date param and unwraps envelope", async () => {

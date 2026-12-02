@@ -28,6 +28,11 @@ const BOOKING: Booking = {
   postal_code: "54000",
   map_link: "https://www.google.com/maps/place/Lahore",
   customer_gender: "male",
+  can_cancel: true,
+  can_reschedule: true,
+  cancel_blocked_reason: null,
+  reschedule_blocked_reason: null,
+  business_timezone: "Asia/Karachi",
   service: {
     id: 1,
     name: "Laptop Screen Repair",
