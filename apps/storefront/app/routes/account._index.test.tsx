@@ -16,6 +16,9 @@ describe("account hub", () => {
       "href",
       "/account/orders",
     );
+    expect(
+      screen.getByRole("link", { name: "My bookings" }),
+    ).toHaveAttribute("href", "/account/bookings");
     expect(screen.getByRole("link", { name: "Wishlist" })).toHaveAttribute(
       "href",
       "/wishlist",

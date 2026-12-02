@@ -71,6 +71,7 @@ export default [
         index("routes/account._index.tsx"),
         route("orders", "routes/account.orders._index.tsx"),
         route("orders/:id", "routes/account.orders.$id.tsx"),
+        route("bookings", "routes/account.bookings._index.tsx"),
         route("bookings/:id", "routes/account.bookings.$id.tsx"),
         route("profile", "routes/account.profile.tsx"),
         route("addresses", "routes/account.addresses.tsx"),

@@ -1,6 +1,7 @@
 import {
   DEVICE_TYPES,
   ISSUE_TYPES,
+  type BookingCancellationReason,
   type BookingStatus,
   type DeviceType,
   type IssueType,
@@ -173,16 +174,38 @@ export const BOOKING_REVIEW_LOADING_ADDRESS = "Loading address...";
 // --- Detail placeholder ----------------------------------------------------
 
 export const BOOKING_DETAIL_TITLE = "Booking details";
-export const BOOKING_DETAIL_ACCOUNT_LABEL = "Account";
-export const BOOKING_DETAIL_BACK_LABEL = "Back to account";
-export const BOOKING_DETAIL_BACK_HREF = "/account";
+export const BOOKING_DETAIL_ACCOUNT_LABEL = "My bookings";
+export const BOOKING_DETAIL_BACK_LABEL = "Back to bookings";
+export const BOOKING_DETAIL_BACK_HREF = "/account/bookings";
 export const BOOKING_DETAIL_LOADING_LABEL = "Loading booking";
 export const BOOKING_DETAIL_ERROR_TITLE = "Booking unavailable";
 export const BOOKING_DETAIL_ERROR_MESSAGE =
   "We couldn't load this booking. Please try again.";
 export const BOOKING_DETAIL_RETRY_LABEL = "Try again";
 export const BOOKING_DETAIL_STATUS_LABEL = "Status";
+export const BOOKING_DETAIL_APPOINTMENT_LABEL = "Appointment";
 export const BOOKING_DETAIL_SERVICE_LABEL = "Service";
+export const BOOKING_DETAIL_DEVICE_LABEL = "Device & problem";
+export const BOOKING_DETAIL_ISSUE_TYPE_LABEL = "Issue type";
+export const BOOKING_DETAIL_DEVICE_TYPE_LABEL = "Device type";
+export const BOOKING_DETAIL_BRAND_LABEL = "Brand";
+export const BOOKING_DETAIL_MODEL_LABEL = "Model";
+export const BOOKING_DETAIL_DURATION_LABEL = "Duration";
+export const BOOKING_DETAIL_PRICE_RANGE_LABEL = "Price range";
+export const BOOKING_DETAIL_FINAL_PRICE_LABEL = "Final price";
+export const BOOKING_DETAIL_CANCELLATION_LABEL = "Cancellation";
+export const BOOKING_DETAIL_CANCELLATION_REASON_LABEL = "Reason";
+export const BOOKING_DETAIL_CANCELLATION_NOTE_LABEL = "Note";
+export const BOOKING_DETAIL_RESCHEDULED_FROM_LABEL = (id: number) =>
+  `Rescheduled from booking #${id}`;
+export const BOOKING_CANCELLATION_REASON_LABELS: Record<
+  BookingCancellationReason,
+  string
+> = {
+  customer: "Cancelled by you",
+  admin: "Cancelled by support",
+  rescheduled: "Rescheduled",
+};
 export const BOOKING_DETAIL_PROBLEM_LABEL = "Problem";
 export const BOOKING_DETAIL_NOT_PROVIDED = "Not provided";
 export const BOOKING_DETAIL_SLOT_LABEL = "Scheduled time";
@@ -196,14 +219,37 @@ export const BOOKING_DETAIL_BOOKED_MESSAGE =
 export const BOOKING_DETAIL_BOOKED_ANNOUNCEMENT =
   "Booking confirmed. Your booking reference is ready.";
 
-/**
- * Placeholder display zone for the detail page only. GET /bookings does not
- * return the business_setting timezone, and the owner decision (AGENTS §11) is
- * that booking times are shown in Asia/Karachi until a settings endpoint is
- * exposed to the storefront. The wizard itself always formats with the zone
- * returned by the availability endpoint.
- */
-export const BOOKING_DETAIL_TIMEZONE = "Asia/Karachi";
+export const BOOKING_CANCEL_LABEL = "Cancel booking";
+export const BOOKING_CANCEL_CONFIRM_TITLE = "Cancel booking?";
+export const BOOKING_CANCEL_CONFIRM_MESSAGE =
+  "This will cancel your appointment. You cannot undo this.";
+export const BOOKING_CANCEL_CONFIRM_ACTION = "Cancel booking";
+export const BOOKING_CANCEL_KEEP_ACTION = "Keep booking";
+export const BOOKING_CANCEL_SUCCESS_ANNOUNCEMENT = "Booking cancelled";
+export const BOOKING_CANCEL_GENERIC_ERROR =
+  "We couldn't cancel this booking. Please try again.";
+
+export const BOOKING_LIST_PATH = "/account/bookings";
+export const BOOKING_LIST_HUB_LABEL = "My bookings";
+export const BOOKING_LIST_TITLE = "My bookings";
+export const BOOKING_LIST_LOADING_LABEL = "Loading bookings";
+export const BOOKING_LIST_ERROR_TITLE = "Bookings unavailable";
+export const BOOKING_LIST_ERROR_MESSAGE =
+  "We couldn't load your bookings. Please try again.";
+export const BOOKING_LIST_RETRY_LABEL = "Try again";
+export const BOOKING_LIST_EMPTY_TITLE = "No bookings yet";
+export const BOOKING_LIST_EMPTY_MESSAGE =
+  "When you book a doorstep repair, it will appear here.";
+export const BOOKING_LIST_EMPTY_ACTION_LABEL = "Book a service";
+export const BOOKING_LIST_EMPTY_ACTION_HREF = "/booking";
+export const BOOKING_LIST_SERVICE_LABEL = "Service";
+export const BOOKING_LIST_SLOT_LABEL = "Date & time";
+export const BOOKING_LIST_STATUS_LABEL = "Status";
+export const BOOKING_LIST_ACTIONS_LABEL = "Actions";
+export const BOOKING_LIST_SERVICE_FALLBACK = "Service booking";
+export const BOOKING_LIST_RESCHEDULED_LABEL = "Rescheduled";
+export const BOOKING_LIST_DETAIL_LABEL = "View details";
+export const BOOKING_LIST_PAGE_ARIA_LABEL = "Booking pages";
 
 export const BOOKING_STATUS_LABELS: Record<BookingStatus, string> = {
   pending: "Pending",

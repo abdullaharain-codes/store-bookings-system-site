@@ -20,6 +20,8 @@ export const queryKeys = {
   bookings: ["bookings"] as const,
   /** One booking by id (the /account/bookings/:id detail page). */
   booking: (bookingId: number) => ["bookings", bookingId] as const,
+  /** The user's bookings list for a specific page (kept under the same family for invalidations). */
+  bookingsPage: (page: number) => ["bookings", "list", page] as const,
   /** The user's profile. */
   profile: ["profile"] as const,
   /** The user's orders list for a specific page (kept under the same family for invalidations). */

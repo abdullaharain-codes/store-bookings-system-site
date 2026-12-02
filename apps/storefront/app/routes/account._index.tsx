@@ -1,5 +1,9 @@
 import { Link } from "react-router";
 import { buttonStyles } from "@ecommerce/ui";
+import {
+  BOOKING_LIST_HUB_LABEL,
+  BOOKING_LIST_PATH,
+} from "../components/booking/booking-copy";
 
 /**
  * Account hub (TASK B4-3a, updated B4-3b).
@@ -20,6 +24,14 @@ export default function AccountIndex() {
             className={buttonStyles({ variant: "secondary" })}
           >
             Orders
+          </Link>
+        </li>
+        <li>
+          <Link
+            to={BOOKING_LIST_PATH}
+            className={buttonStyles({ variant: "secondary" })}
+          >
+            {BOOKING_LIST_HUB_LABEL}
           </Link>
         </li>
         <li>
