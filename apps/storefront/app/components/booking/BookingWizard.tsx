@@ -5,12 +5,10 @@ import {
   createAddress,
   createBooking,
   getAddresses,
-  getServiceAvailability,
   getServiceableAreas,
   getServices,
   useAuthStore,
   type Address,
-  type AvailabilitySlot,
   type CreateAddressData,
   type DeviceType,
   type IssueType,
@@ -34,12 +32,7 @@ import {
   getApiFieldErrors,
   userMessageFor,
 } from "../../lib/api-error";
-import {
-  dateInputFromSlot,
-  formatSlotRange,
-  todayDateInput,
-  toUtcSlot,
-} from "../../lib/booking-time";
+import { formatSlotRange, toUtcSlot } from "../../lib/booking-time";
 import { handleExpiredSession } from "../../lib/handle-expired-session";
 import { useAnnounce } from "../common/Announcer";
 import { PageContainer } from "../common/PageContainer";
@@ -63,19 +56,13 @@ import {
   BOOKING_ADDRESS_REQUIRED,
   BOOKING_ADDRESS_RETRY_LABEL,
   BOOKING_ALL_AREAS_MESSAGE,
-  BOOKING_AVAILABILITY_ERROR_MESSAGE,
-  BOOKING_AVAILABILITY_ERROR_TITLE,
-  BOOKING_AVAILABILITY_LOADING_LABEL,
-  BOOKING_AVAILABILITY_RETRY_LABEL,
   BOOKING_BACK_LABEL,
   BOOKING_BRAND_LABEL,
   BOOKING_BRAND_MAX,
-  BOOKING_CHOOSE_DATE_MESSAGE,
   BOOKING_CONFIRM_ERROR,
   BOOKING_CONFIRM_LABEL,
   BOOKING_CONFIRM_PENDING_LABEL,
   BOOKING_CONTINUE_LABEL,
-  BOOKING_DATE_LABEL,
   BOOKING_DEVICE_LABEL,
   BOOKING_DEVICE_INTRO,
   BOOKING_DEVICE_LABELS,
@@ -97,10 +84,6 @@ import {
   BOOKING_LOGIN_PATH,
   BOOKING_MODEL_LABEL,
   BOOKING_MODEL_MAX,
-  BOOKING_NEXT_AVAILABLE_LABEL,
-  BOOKING_NEXT_AVAILABLE_PREFIX,
-  BOOKING_NO_SLOTS_MESSAGE,
-  BOOKING_NO_UPCOMING_MESSAGE,
   BOOKING_PATH,
   BOOKING_PROBLEM_HINT,
   BOOKING_PROBLEM_LABEL,
@@ -115,7 +98,6 @@ import {
   BOOKING_REVIEW_PROBLEM_LABEL,
   BOOKING_REVIEW_SERVICE_LABEL,
   BOOKING_REVIEW_SLOT_LABEL,
-  BOOKING_SCHEDULE_INTRO,
   BOOKING_SERVICE_EMPTY_MESSAGE,
   BOOKING_SERVICE_EMPTY_TITLE,
   BOOKING_SERVICE_ERROR_MESSAGE,
@@ -126,12 +108,11 @@ import {
   BOOKING_SERVICEABLE_PREFIX,
   BOOKING_SESSION_PENDING_LABEL,
   BOOKING_SLOT_CONFLICT_MESSAGE,
-  BOOKING_SLOT_LEGEND,
   BOOKING_STEPS,
   BOOKING_STEP_ANNOUNCEMENT,
   BOOKING_TITLE,
-  BOOKING_USE_NEXT_SLOT_LABEL,
 } from "./booking-copy";
+import { SlotPicker } from "./SlotPicker";
 import {
   validateDeviceStep,
   validateScheduleStep,
@@ -356,171 +337,21 @@ function ScheduleStep({
   patch: (patch: Partial<BookingWizardDraft>) => void;
   errors: BookingStepErrors;
 }) {
-  const [nearestRequested, setNearestRequested] = useState(false);
-  const slug = draft.service?.slug ?? "";
-  const timeZone =
-    draft.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-  const availabilityQuery = useQuery({
-    queryKey: queryKeys.serviceAvailability(slug, draft.date),
-    queryFn: () => getServiceAvailability(slug, draft.date),
-    enabled: Boolean(slug && draft.date),
-    retry: false,
-  });
-
-  const nearestQuery = useQuery({
-    queryKey: queryKeys.serviceAvailability(slug, draft.date, "nearest"),
-    queryFn: () => getServiceAvailability(slug, draft.date, "nearest"),
-    enabled: Boolean(slug && draft.date && nearestRequested),
-    retry: false,
-  });
-
-  useEffect(() => {
-    const data = availabilityQuery.data;
-    if (!data || data.timezone === draft.timezone) return;
-    patch({ timezone: data.timezone });
-  }, [availabilityQuery.data, draft.timezone, patch]);
-
-  const data = availabilityQuery.data;
-  const slots = data?.slots ?? [];
-  const displayTimeZone = data?.timezone ?? timeZone;
-
-  function selectNearest(slot: AvailabilitySlot, zone: string) {
-    patch({
-      date: dateInputFromSlot(slot.start, zone),
-      slot,
-      timezone: zone,
-    });
-    setNearestRequested(false);
-  }
-
   return (
-    <div className="flex flex-col gap-[var(--space-4)]">
-      <p className="text-sm text-[var(--color-text-secondary)]">
-        {BOOKING_SCHEDULE_INTRO}
-      </p>
-      <Input
-        label={BOOKING_DATE_LABEL}
-        type="date"
-        value={draft.date}
-        min={todayDateInput(timeZone)}
-        error={errors.date}
-        onChange={(event) => {
-          setNearestRequested(false);
-          patch({ date: event.target.value, slot: null });
-        }}
-      />
-
-      {!draft.date && (
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          {BOOKING_CHOOSE_DATE_MESSAGE}
-        </p>
-      )}
-
-      {draft.date && availabilityQuery.isLoading && (
-        <LoadingSkeleton
-          label={BOOKING_AVAILABILITY_LOADING_LABEL}
-          items={2}
-        />
-      )}
-
-      {draft.date && availabilityQuery.isError && (
-        <ErrorState
-          title={BOOKING_AVAILABILITY_ERROR_TITLE}
-          message={BOOKING_AVAILABILITY_ERROR_MESSAGE}
-          retryLabel={BOOKING_AVAILABILITY_RETRY_LABEL}
-          onRetry={() => void availabilityQuery.refetch()}
-        />
-      )}
-
-      {draft.date && data && slots.length > 0 && (
-        <fieldset className="flex flex-col gap-[var(--space-2)]">
-          <legend className="text-sm font-medium text-[var(--color-text-primary)]">
-            {BOOKING_SLOT_LEGEND}
-          </legend>
-          <div className="grid gap-[var(--space-2)] sm:grid-cols-2">
-            {slots.map((slot) => (
-              <label
-                key={slot.start}
-                className={`flex cursor-pointer items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] border p-[var(--space-3)] text-sm ${
-                  draft.slot?.start === slot.start
-                    ? "border-[var(--color-brand-accent)] bg-[var(--color-surface-muted)]"
-                    : "border-[var(--color-border-default)] bg-[var(--color-surface-base)]"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="booking-slot"
-                  checked={draft.slot?.start === slot.start}
-                  onChange={() => patch({ slot })}
-                />
-                <span>{formatSlotRange(slot.start, slot.end, displayTimeZone)}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      )}
-
-      {draft.date && data && slots.length === 0 && (
-        <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--color-border-default)] p-[var(--space-4)]">
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            {BOOKING_NO_SLOTS_MESSAGE}
-          </p>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setNearestRequested(true)}
-            disabled={nearestQuery.isFetching}
-          >
-            {BOOKING_NEXT_AVAILABLE_LABEL}
-          </Button>
-          {nearestQuery.isFetching && (
-            <LoadingSkeleton
-              label={BOOKING_AVAILABILITY_LOADING_LABEL}
-              items={1}
-            />
-          )}
-          {nearestQuery.data?.nearest_slot && (
-            <div className="flex flex-col gap-[var(--space-2)]">
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">
-                <span className="block">
-                  {BOOKING_NEXT_AVAILABLE_PREFIX}
-                </span>
-                <span>
-                  {formatSlotRange(
-                    nearestQuery.data.nearest_slot.start,
-                    nearestQuery.data.nearest_slot.end,
-                    nearestQuery.data.timezone,
-                  )}
-                </span>
-              </p>
-              <Button
-                type="button"
-                onClick={() =>
-                  selectNearest(
-                    nearestQuery.data.nearest_slot as AvailabilitySlot,
-                    nearestQuery.data.timezone,
-                  )
-                }
-              >
-                {BOOKING_USE_NEXT_SLOT_LABEL}
-              </Button>
-            </div>
-          )}
-          {nearestQuery.data && !nearestQuery.data.nearest_slot && (
-            <p className="text-sm text-[var(--color-text-secondary)]">
-              {BOOKING_NO_UPCOMING_MESSAGE}
-            </p>
-          )}
-        </div>
-      )}
-
-      {errors.slot && (
-        <p role="alert" className="text-sm text-[var(--color-status-error)]">
-          {errors.slot}
-        </p>
-      )}
-    </div>
+    <SlotPicker
+      serviceSlug={draft.service?.slug ?? ""}
+      date={draft.date}
+      timezone={draft.timezone}
+      selectedSlot={draft.slot}
+      dateError={errors.date}
+      slotError={errors.slot}
+      onDateChange={(date) => patch({ date, slot: null })}
+      onSlotSelect={(slot) => patch({ slot })}
+      onNearestSelect={({ date, slot, timezone }) =>
+        patch({ date, slot, timezone })
+      }
+      onTimezoneResolved={(timezone) => patch({ timezone })}
+    />
   );
 }
 
