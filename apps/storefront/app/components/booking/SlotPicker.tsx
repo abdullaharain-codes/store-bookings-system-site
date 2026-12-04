@@ -37,6 +37,8 @@ export interface SlotPickerProps {
   date: string;
   timezone: string;
   selectedSlot: { start: string; end: string } | null;
+  /** Optional caller copy; defaults to the wizard's schedule explanation. */
+  intro?: string;
   dateError?: string | null;
   slotError?: string | null;
   onDateChange(date: string): void;
@@ -61,6 +63,7 @@ export function SlotPicker({
   date,
   timezone,
   selectedSlot,
+  intro = BOOKING_SCHEDULE_INTRO,
   dateError,
   slotError,
   onDateChange,
@@ -106,9 +109,7 @@ export function SlotPicker({
 
   return (
     <div className="flex flex-col gap-[var(--space-4)]">
-      <p className="text-sm text-[var(--color-text-secondary)]">
-        {BOOKING_SCHEDULE_INTRO}
-      </p>
+      <p className="text-sm text-[var(--color-text-secondary)]">{intro}</p>
       <Input
         label={BOOKING_DATE_LABEL}
         type="date"
