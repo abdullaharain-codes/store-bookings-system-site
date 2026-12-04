@@ -14,6 +14,7 @@ import {
   BOOKING_DATE_REQUIRED,
   BOOKING_NEXT_AVAILABLE_LABEL,
   BOOKING_NO_SLOTS_MESSAGE,
+  BOOKING_SCHEDULE_INTRO,
   BOOKING_SLOT_REQUIRED,
   BOOKING_USE_NEXT_SLOT_LABEL,
 } from "./booking-copy";
@@ -252,5 +253,13 @@ describe("SlotPicker", () => {
     await waitFor(() =>
       expect(onTimezoneResolved).toHaveBeenCalledWith(TIMEZONE),
     );
+  });
+
+  it("renders a caller-supplied intro instead of the default", () => {
+    const intro = "Choose a new time for this booking.";
+    setup({ intro });
+
+    expect(screen.getByText(intro)).toBeInTheDocument();
+    expect(screen.queryByText(BOOKING_SCHEDULE_INTRO)).toBeNull();
   });
 });

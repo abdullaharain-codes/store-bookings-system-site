@@ -219,6 +219,27 @@ export const BOOKING_DETAIL_BOOKED_MESSAGE =
 export const BOOKING_DETAIL_BOOKED_ANNOUNCEMENT =
   "Booking confirmed. Your booking reference is ready.";
 
+// --- Customer reschedule (B5-2d) ------------------------------------------
+
+export const BOOKING_RESCHEDULE_TITLE = "Reschedule booking";
+export const BOOKING_RESCHEDULE_LINK_LABEL = "Reschedule booking";
+export const BOOKING_RESCHEDULE_BACK_LABEL = "Back to booking";
+export const BOOKING_RESCHEDULE_CURRENT_LABEL = "Current appointment";
+export const BOOKING_RESCHEDULE_INTRO =
+  "Choose a new date and time for this booking.";
+export const BOOKING_RESCHEDULE_SELECTED_LABEL = "New appointment";
+export const BOOKING_RESCHEDULE_CONFIRM_LABEL = "Confirm reschedule";
+export const BOOKING_RESCHEDULE_CONFIRM_PENDING_LABEL = "Rescheduling...";
+export const BOOKING_RESCHEDULE_GENERIC_ERROR =
+  "We couldn't reschedule this booking. Please try again.";
+export const BOOKING_RESCHEDULE_BLOCKED_FALLBACK =
+  "This booking cannot be rescheduled.";
+export const BOOKING_RESCHEDULE_SUCCESS_ANNOUNCEMENT = "Booking rescheduled";
+export const BOOKING_RESCHEDULE_BANNER =
+  "Your booking has been rescheduled. We will contact you before the new visit.";
+export const BOOKING_RESCHEDULE_BANNER_ANNOUNCEMENT =
+  "Booking rescheduled. Your new booking reference is ready.";
+
 export const BOOKING_CANCEL_LABEL = "Cancel booking";
 export const BOOKING_CANCEL_CONFIRM_TITLE = "Cancel booking?";
 export const BOOKING_CANCEL_CONFIRM_MESSAGE =

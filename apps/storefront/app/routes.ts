@@ -73,6 +73,10 @@ export default [
         route("orders/:id", "routes/account.orders.$id.tsx"),
         route("bookings", "routes/account.bookings._index.tsx"),
         route("bookings/:id", "routes/account.bookings.$id.tsx"),
+        route(
+          "bookings/:id/reschedule",
+          "routes/account.bookings.$id.reschedule.tsx",
+        ),
         route("profile", "routes/account.profile.tsx"),
         route("addresses", "routes/account.addresses.tsx"),
       ]),

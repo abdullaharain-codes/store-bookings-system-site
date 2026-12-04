@@ -100,6 +100,7 @@ let forceCancelCutoff = false;
 let bookingUserGender: Gender | null = "male";
 let serviceableCities: string[] = ["Lahore", "Karachi"];
 let lastBookingCreateBody: Record<string, unknown> | null = null;
+let lastBookingRescheduleBody: Record<string, unknown> | null = null;
 let bookingCutoffMinutes = DEFAULT_BOOKING_CUTOFF_MINUTES;
 let bookingBusinessTimezone = DEFAULT_BOOKING_BUSINESS_TIMEZONE;
 
@@ -447,6 +448,7 @@ export function resetBookingsSource() {
   bookingUserGender = "male";
   serviceableCities = ["Lahore", "Karachi"];
   lastBookingCreateBody = null;
+  lastBookingRescheduleBody = null;
   bookingCutoffMinutes = DEFAULT_BOOKING_CUTOFF_MINUTES;
   bookingBusinessTimezone = DEFAULT_BOOKING_BUSINESS_TIMEZONE;
 }
@@ -488,6 +490,11 @@ export function setAvailabilityService(service: AvailabilityService) {
 /** The exact last POST /bookings body, for a wizard payload assertion. */
 export function getLastBookingCreateBody(): Record<string, unknown> | null {
   return lastBookingCreateBody;
+}
+
+/** The exact last POST /bookings/{id}/reschedule body, accepted or rejected. */
+export function getLastBookingRescheduleBody(): Record<string, unknown> | null {
+  return lastBookingRescheduleBody;
 }
 
 /**
@@ -783,6 +790,7 @@ export const bookingsHandlers = [
     if (!old) return notFound();
 
     const body = (await request.json()) as Record<string, unknown>;
+    lastBookingRescheduleBody = body;
     const errors: Record<string, string[]> = {};
     if (!body.scheduled_slot_start) {
       errors.scheduled_slot_start = ["The scheduled slot start field is required."];

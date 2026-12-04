@@ -79,6 +79,9 @@ import {
   BOOKING_DURATION_SUFFIX,
   BOOKING_ISSUE_LABELS,
   BOOKING_LIST_PATH,
+  BOOKING_RESCHEDULE_BANNER,
+  BOOKING_RESCHEDULE_BANNER_ANNOUNCEMENT,
+  BOOKING_RESCHEDULE_LINK_LABEL,
   BOOKING_STATUS_LABELS,
 } from "./booking-copy";
 import { bookingStatusBadgeVariant } from "./booking-status-variant";
@@ -143,7 +146,9 @@ export function BookingDetailView({ bookingId }: { bookingId: number }) {
   const queryClient = useQueryClient();
   const announce = useAnnounce();
   const announced = useRef(false);
+  const rescheduledAnnounced = useRef(false);
   const booked = searchParams.get("booked") === "1";
+  const rescheduled = searchParams.get("rescheduled") === "1";
   const validId = Number.isInteger(bookingId) && bookingId > 0;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -177,6 +182,12 @@ export function BookingDetailView({ bookingId }: { bookingId: number }) {
     announced.current = true;
     announce(BOOKING_DETAIL_BOOKED_ANNOUNCEMENT);
   }, [booked, booking, announce]);
+
+  useEffect(() => {
+    if (!rescheduled || !booking || rescheduledAnnounced.current) return;
+    rescheduledAnnounced.current = true;
+    announce(BOOKING_RESCHEDULE_BANNER_ANNOUNCEMENT);
+  }, [rescheduled, booking, announce]);
 
   const cancelMutation = useMutation({
     mutationFn: () => cancelBooking(bookingId),
@@ -277,10 +288,24 @@ export function BookingDetailView({ bookingId }: { bookingId: number }) {
       ? booking.map_link
       : null;
   const canCancel = booking.can_cancel === true;
-  const showBlockedReason =
-    !canCancel &&
-    (booking.status === "pending" || booking.status === "confirmed") &&
-    Boolean(booking.cancel_blocked_reason);
+  const canReschedule = booking.can_reschedule === true;
+  const inActionableStatus =
+    booking.status === "pending" || booking.status === "confirmed";
+  const bothActionsBlocked = !canCancel && !canReschedule && inActionableStatus;
+  const blockedReasons = bothActionsBlocked
+    ? Array.from(
+        new Set(
+          [
+            booking.cancel_blocked_reason,
+            booking.reschedule_blocked_reason,
+          ].filter((reason): reason is string => Boolean(reason)),
+        ),
+      )
+    : !canCancel &&
+        inActionableStatus &&
+        booking.cancel_blocked_reason
+      ? [booking.cancel_blocked_reason]
+      : [];
   const service = booking.service;
   const cancellationReason = booking.cancellation_reason
     ? BOOKING_CANCELLATION_REASON_LABELS[booking.cancellation_reason]
@@ -306,6 +331,15 @@ export function BookingDetailView({ bookingId }: { bookingId: number }) {
             className="rounded-[var(--radius-sm)] border border-[var(--color-status-success)] bg-[var(--color-surface-base)] p-[var(--space-3)] text-sm text-[var(--color-text-primary)]"
           >
             {BOOKING_DETAIL_BOOKED_MESSAGE}
+          </p>
+        )}
+
+        {rescheduled && (
+          <p
+            role="status"
+            className="rounded-[var(--radius-sm)] border border-[var(--color-status-success)] bg-[var(--color-surface-base)] p-[var(--space-3)] text-sm text-[var(--color-text-primary)]"
+          >
+            {BOOKING_RESCHEDULE_BANNER}
           </p>
         )}
 
@@ -439,8 +473,16 @@ export function BookingDetailView({ bookingId }: { bookingId: number }) {
           </p>
         )}
 
-        {(canCancel || showBlockedReason) && (
+        {(canCancel || canReschedule || blockedReasons.length > 0) && (
           <div className="mt-[var(--space-6)] flex flex-wrap items-center gap-[var(--space-3)]">
+            {canReschedule && (
+              <Link
+                to={`${BOOKING_LIST_PATH}/${booking.id}/reschedule`}
+                className={buttonStyles({ variant: "secondary" })}
+              >
+                {BOOKING_RESCHEDULE_LINK_LABEL}
+              </Link>
+            )}
             {canCancel && (
               <Button
                 type="button"
@@ -451,11 +493,14 @@ export function BookingDetailView({ bookingId }: { bookingId: number }) {
                 {BOOKING_CANCEL_LABEL}
               </Button>
             )}
-            {showBlockedReason && (
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                {booking.cancel_blocked_reason}
+            {blockedReasons.map((reason) => (
+              <p
+                key={reason}
+                className="text-sm text-[var(--color-text-secondary)]"
+              >
+                {reason}
               </p>
-            )}
+            ))}
           </div>
         )}
       </PageContainer>

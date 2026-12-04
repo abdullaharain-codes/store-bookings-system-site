@@ -18,6 +18,7 @@ Rewritten 2026-11-20 (merged from CLAUDE.md, which is now only a pointer). If so
 - Read files with Get-Content -Encoding UTF8. Never write repo files with Set-Content/Out-File (the PowerShell 5.1 default encoding corrupts UTF-8). Keep new docs and scripts ASCII only.
 - Git (absolute): never run git checkout, git restore, git reset, git clean, git stash or git revert. No commits unless the owner says so: the owner commits and pushes to GitHub, and a task ends with the worktree intentionally dirty. Uncommitted work is the owner's; never discard it, fix forward by editing it back by hand. git status, git diff, git log and git show are fine.
 - Branch: wip/frontend-stage-b. Repo path: C:\dev\E-commerce (outside OneDrive, never move it back). Remote: origin on GitHub (private). The owner commits and pushes after each green milestone.
+- After each green milestone the owner commits on wip/frontend-stage-b, merges it into main locally with `git merge --no-ff` (merge commit, no squash) and pushes both; the AI never commits, merges or pushes.
 
 ## 4. Working agreement (strict)
 - Tests FIRST: write the test file before the implementation it covers, run it, SHOW the real RED output, then implement. Never claim a RED you did not observe; if implementation came first, say so.
@@ -32,7 +33,7 @@ Rewritten 2026-11-20 (merged from CLAUDE.md, which is now only a pointer). If so
 
 ## 5. Commands (verified 2026-11-20)
 - Dev ports: storefront 5173, admin 5174, API http://localhost:8000/api/v1.
-- Test totals now: storefront 58 files / 613 tests, packages/api-client 19 / 287, packages/ui 30 / 243 (B5-2c verify, 2026-12-03, all exit 0).
+- Test totals now: storefront 62 files / 638 tests, packages/api-client 19 / 287, packages/ui 30 / 243 (B5-2d verify, 2026-12-03, all exit 0).
 - apps/storefront/vitest.config.ts sets maxWorkers: 4 (owner decision, SUITE-1/2/3: without it the full suite failed 7 to 11 tests per run from CPU contention; with it 5 of 5 runs were clean at about 33-35 s). Do not remove or change it without an owner decision. Do not raise timeouts.
 - Run suites with npx vitest run from apps/storefront, packages/api-client and packages/ui.
 - Typecheck: delete apps/storefront/node_modules/.tmp/*.tsbuildinfo, then npm --workspace storefront-app exec -- tsc -b (exit 0).
@@ -115,9 +116,10 @@ Laravel modules live in server/app/Modules/*; controllers in app/Http/Controller
 - TRACKED (FE-2): `packages/api-client/src/utils/map-link.test.ts` has a UTF-8 BOM; it was not touched here, so no cleanup was needed (clean up if that file is edited later).
 - TRACKED (FE-2): the register mutation proof is indirect (a flow test fails when gender is omitted); add a direct assertion on the register payload's `gender` when register is next touched.
 - TRACKED (FE-2): dev proof scripts remain stale for the new payload contracts: `scripts/addresses-proof.ps1`, `scripts/bookings-proof.ps1`, `scripts/pw-proof.ps1`, `scripts/dev-seed.ps1` (see BE8a-2 TRACKED).
-- TRACKED (B5-2d): reschedule UI remains; the full booking detail and customer cancel are done in B5-2c.
+- TRACKED (B5-2d): MSW `seedBooking({ business_timezone })` is overwritten by the global `setBookingBusinessTimezone` in `handlers-bookings.ts` customerActions; harmless so far, fix if it ever blocks a test.
+- TRACKED (BK-3): MSW was aligned by reading server code, so BK-3 must prove the booking contract against the real dev API (list/show/cancel/reschedule incl. `can_cancel`, `can_reschedule`, `business_timezone`, same-slot, cutoff, slot-taken).
 - TRACKED (B5-2a): customer booking list ordering is `created_at DESC` only, with no `id` tie-break, so rows created in the same second can reorder between pages; Phase 12 should add `orderByDesc('id')` after `orderByDesc('created_at')` in `BookingService::listBookings`.
-- Queue (the owner sets the order per task): BK-1 done -> BE8a-1 done (gender + address map_link) -> BE8a-2 done (orders + bookings snapshot + complaint fields) -> BE8b done (serviceable cities) -> BE7a done (booking DTO + cancellation reason) -> BE7b done (booking reschedule) -> BE7c done -> FE-1 done -> FE-2 done -> B5-1 booking wizard done -> BE7d done -> BK-2 done -> B5-2a SlotPicker extraction done -> B5-2b customer bookings list done -> B5-2c booking detail + cancel done -> B5-2d reschedule -> BE9 photo -> B6 / B6b / B7 -> Stage C admin -> Phase 12 -> Phase 13.
+- Queue (the owner sets the order per task): BK-1 done -> BE8a-1 done (gender + address map_link) -> BE8a-2 done (orders + bookings snapshot + complaint fields) -> BE8b done (serviceable cities) -> BE7a done (booking DTO + cancellation reason) -> BE7b done (booking reschedule) -> BE7c done -> FE-1 done -> FE-2 done -> B5-1 booking wizard done -> BE7d done -> BK-2 done -> B5-2a SlotPicker extraction done -> B5-2b customer bookings list done -> B5-2c booking detail + cancel done -> B5-2d reschedule done -> BK-3 real-API re-proof -> BE9 photo -> B6 / B6b / B7 -> Stage C admin -> Phase 12 -> Phase 13.
 
 ## 13. Language and reports
 Write everything (code comments, notes, reports) in plain English. Never translate or reword command output; every count in a report must come from a command you ran. Final report order: A Result (3 lines), B What I did ("I did X because Y; proof: Z"), C Evidence (exact command + pasted output; PROVEN / UNPROVEN / UNKNOWN), D Files changed, E Not done / skipped / surprises, F Questions or risks for the owner, G State after (git count with group counts, "no commit made"). Findings first, concise; list deliberate omissions and surprises.
